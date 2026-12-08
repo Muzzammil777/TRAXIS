@@ -12,3 +12,5 @@ data/evidence/
 data/models/
 *.pt
 *.onnx
+/.agents/
+/prompts/
