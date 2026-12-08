@@ -1,4 +1,4 @@
-"""Exercise Milestone 3 through its HTTP API and Windows browser."""
+"""Exercise Milestone 3 through its HTTP API and a local browser."""
 
 from contextlib import contextmanager
 from io import BytesIO
@@ -9,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
@@ -23,7 +24,27 @@ API = "http://127.0.0.1:8002"
 UI = "http://127.0.0.1:5174"
 LEGACY_LOCATION = "Original reported location fixture"
 REPORTED_LOCATION = "Fixture library"
-LOCAL_POSTGRES = "host=127.0.0.1 port=55432 user=traxis_test sslmode=require"
+
+
+def fixture_postgres(dbname):
+    port = int(os.environ.get("TRAXIS_TEST_PG_PORT", "55432"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid TRAXIS fixture PostgreSQL port.")
+    password = os.environ.get("TRAXIS_TEST_PG_PASSWORD")
+    auth = "traxis_test" if password is None else "traxis_test:" + quote(password, safe="")
+    return f"postgresql://{auth}@127.0.0.1:{port}/{quote(dbname, safe='')}?sslmode=require"
+
+
+def launch_fixture_browser(playwright, *, args=None):
+    kwargs = {"headless": True}
+    if args:
+        kwargs["args"] = args
+    executable = os.environ.get("TRAXIS_TEST_CHROMIUM")
+    if executable:
+        kwargs["executable_path"] = executable
+    elif os.name == "nt":
+        kwargs["channel"] = "msedge"
+    return playwright.chromium.launch(**kwargs)
 
 
 def auth(role):
@@ -85,13 +106,13 @@ def server(command, cwd, env, url):
 @contextmanager
 def database(evidence):
     name = "traxis_m3_" + uuid4().hex[:10]
-    with psycopg.connect("dbname=postgres " + LOCAL_POSTGRES, autocommit=True) as connection:
+    with psycopg.connect(fixture_postgres("postgres"), autocommit=True) as connection:
         for role in ("anon", "authenticated"):
             if not connection.execute("select 1 from pg_roles where rolname=%s", (role,)).fetchone():
                 connection.execute(sql.SQL("create role {} nologin").format(sql.Identifier(role)))
         connection.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
     try:
-        settings = dict(os.environ, DATABASE_URL=f"postgresql://traxis_test@127.0.0.1:55432/{name}?sslmode=require",
+        settings = dict(os.environ, DATABASE_URL=fixture_postgres(name),
                         SUPABASE_URL="https://fixture.invalid", SUPABASE_STORAGE_BUCKET="fixture",
                         SUPABASE_SECRET_KEY="fixture-storage", TRAXIS_FRONTEND_ORIGIN=UI, VITE_API_URL=API,
                         TRAXIS_REVIEWER_NAME="Fixture operator", TRAXIS_TEST_EVIDENCE=evidence,
@@ -104,7 +125,7 @@ def database(evidence):
                            env=settings, check=True)
 
         migrate("0003_camera_deletion")
-        with psycopg.connect(f"dbname={name} " + LOCAL_POSTGRES) as connection:
+        with psycopg.connect(fixture_postgres(name)) as connection:
             for plate, location in (("BASE1", "Earlier report fixture"), ("BASE-2", LEGACY_LOCATION)):
                 connection.execute("""
                     insert into traxis.missing_cases
@@ -124,7 +145,7 @@ def database(evidence):
         migrate("head")
         yield settings
     finally:
-        with psycopg.connect("dbname=postgres " + LOCAL_POSTGRES, autocommit=True) as connection:
+        with psycopg.connect(fixture_postgres("postgres"), autocommit=True) as connection:
             connection.execute(sql.SQL("drop database {} with (force)").format(sql.Identifier(name)))
 
 
@@ -293,7 +314,7 @@ def main():
         with httpx.Client(base_url=API + "/api/", timeout=15) as client:
             with server(backend, ROOT, env, API + "/api/health"), server(frontend, ROOT / "frontend", env, UI):
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(channel="msedge", headless=True)
+                    browser = launch_fixture_browser(playwright)
                     page = browser.new_page(timezone_id="Asia/Kolkata")
                     page.route("https://tiles.openfreemap.org/**", lambda route: route.abort())
                     case_id, details, dismissed, sighting, north, first = test_workflow(page, client)

@@ -48,6 +48,26 @@ Pop-Location
 
 The [Traffic, Cases, and replay checks](docs/operator-guide.md#repeat-the-traffic-cases-and-ad-replay-checks) use disposable PostgreSQL and local fixtures. The guide includes the A–D demo, recorded verification results, and [deployment instructions](docs/operator-guide.md#render-deployment).
 
+### CI and release status
+
+The [release checks](.github/workflows/release-checks.yml) build the frontend,
+run backend unit tests, and exercise Traffic, Cases, and the release rehearsal
+against disposable loopback PostgreSQL, synthetic sightings, and mock email.
+They do not need Supabase, Resend, model weights, or real footage.
+
+A green run covers the software rehearsal, not live-demo sign-off. Verify two
+physical feeds and recovery, held-out OCR, real receipt in the team-controlled
+inbox, and the presentation laptop separately. Verify Render separately if
+publishing a hosted build. See the [Milestone 5 checklist](docs/operator-guide.md#milestone-5-release-checks).
+
+On Windows the browser fixtures use Edge. On Linux or macOS install Playwright
+and its Chromium browser before running them. To use a system Chromium instead,
+set `TRAXIS_TEST_CHROMIUM` to its executable path. For the isolated PostgreSQL
+service only, set `TRAXIS_TEST_PG_PORT` (default `55432`),
+`TRAXIS_TEST_PG_PASSWORD` if required. The scripts require PostgreSQL TLS
+and connect only to `127.0.0.1`. Do not run them against a local instance
+that carries real data.
+
 ## Repository layout
 
 | Path | Contents |

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from check_milestone3 import ROOT, jpeg, server
+from check_milestone3 import ROOT, jpeg, server, launch_fixture_browser
 
 
 UI = "http://127.0.0.1:5174"
@@ -146,11 +146,11 @@ def main():
                VITE_CASE_MAP_CENTER="", VITE_CASE_MAP_ZOOM="")
     command = ["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5174", "--strictPort"]
     with server(command, ROOT / "frontend", env, UI), sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="msedge", headless=True, args=["--enable-unsafe-swiftshader"])
+        browser = launch_fixture_browser(playwright, args=["--enable-unsafe-swiftshader"])
         check_basemap(browser)
         check_fallback(browser)
         browser.close()
-        browser = playwright.chromium.launch(channel="msedge", headless=True, args=["--disable-webgl"])
+        browser = launch_fixture_browser(playwright, args=["--disable-webgl"])
         check_fallback(browser, graphics_disabled=True)
         browser.close()
     print("Cases map selection, overlapping pins, unmapped sighting, privacy, and both fallback checks passed.")

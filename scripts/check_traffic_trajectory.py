@@ -11,7 +11,20 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import expect, sync_playwright
 
-from check_milestone3 import API, ROOT, UI, auth, database, get, ingest, post, select_case, server, unlock_cases
+from check_milestone3 import (
+    API,
+    ROOT,
+    UI,
+    auth,
+    database,
+    get,
+    ingest,
+    post,
+    select_case,
+    server,
+    unlock_cases,
+    launch_fixture_browser,
+)
 
 
 START = "2026-02-10T10:00:03+05:30"
@@ -211,7 +224,7 @@ def main():
                 cameras, cases, sightings = seed(client)
                 check_api(client, cameras, cases, sightings)
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(channel="msedge", headless=True)
+                    browser = launch_fixture_browser(playwright)
                     page = browser.new_page(timezone_id="Asia/Kolkata", viewport={"width": 1366, "height": 768})
                     check_ui(page, cases, sightings, args.screenshots)
                     browser.close()

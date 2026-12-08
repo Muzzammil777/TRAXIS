@@ -11,7 +11,16 @@ from time import monotonic, sleep
 import httpx
 from playwright.sync_api import expect, sync_playwright
 
-from check_milestone3 import ROOT, auth, database, get, post, server, stop_process
+from check_milestone3 import (
+    ROOT,
+    auth,
+    database,
+    get,
+    post,
+    server,
+    stop_process,
+    launch_fixture_browser,
+)
 
 
 API = "http://127.0.0.1:8003"
@@ -112,7 +121,7 @@ def main():
                 worker = subprocess.Popen([str(model_python), "-u", "laptop/camera_worker.py", "--api", API], cwd=ROOT, env=env)
                 try:
                     with sync_playwright() as playwright:
-                        browser = playwright.chromium.launch(channel="msedge", headless=True)
+                        browser = launch_fixture_browser(playwright)
                         page = browser.new_page(timezone_id="Asia/Kolkata", viewport={"width": 1366, "height": 768})
                         check_wall(page, cameras, client, args.screenshots)
                         browser.close()

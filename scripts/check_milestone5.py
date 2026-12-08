@@ -11,7 +11,20 @@ import httpx
 from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, make_url
 
-from check_milestone3 import API, ROOT, UI, auth, database, get, ingest, post, select_case, server, unlock_cases
+from check_milestone3 import (
+    API,
+    ROOT,
+    UI,
+    auth,
+    database,
+    get,
+    ingest,
+    post,
+    select_case,
+    server,
+    unlock_cases,
+    launch_fixture_browser,
+)
 from check_milestone4 import MockEmail, Resend, process_ready
 
 
@@ -203,7 +216,7 @@ def main():
         with httpx.Client(base_url=API + "/api/", timeout=15) as client:
             with server(backend, ROOT, env, API + "/api/health"), server(frontend, ROOT / "frontend", env, UI):
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(channel="msedge", headless=True)
+                    browser = launch_fixture_browser(playwright)
                     page = browser.new_page(timezone_id="Asia/Kolkata")
                     page.route("https://tiles.openfreemap.org/**", lambda route: route.abort())
                     started = monotonic()
