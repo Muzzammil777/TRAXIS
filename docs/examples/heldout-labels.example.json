@@ -1,0 +1,16 @@
+[
+  {
+    "clip": "replace-with-heldout-day-clip.mp4",
+    "start_ms": 1000,
+    "end_ms": 4200,
+    "plate": "DEMO 102",
+    "lighting": "Daylight"
+  },
+  {
+    "clip": "replace-with-heldout-night-clip.mp4",
+    "start_ms": 500,
+    "end_ms": 3900,
+    "plate": null,
+    "lighting": "Night glare"
+  }
+]

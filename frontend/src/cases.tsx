@@ -1,0 +1,153 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { captureTime, request } from './api'
+import { AccessForm } from './operations'
+import { CaseEmail } from './caseEmail'
+import type { CaseEmailData } from './caseEmail'
+import type { Observation } from './trajectory'
+
+type CaseRecord = CaseEmailData & {
+  id: number
+  plate: string
+  vehicle_description: string
+  reported_at: string
+  last_known_location: string
+  owner_contact: string
+  contact_verified_at: string
+  last_verified_sighting: Observation | null
+}
+
+type CaseSummary = Pick<CaseRecord, 'id' | 'plate' | 'reported_at' | 'last_known_location' | 'closed_at'>
+
+export function Cases({ openSighting, viewToken }: { openSighting: (id: number) => void; viewToken: string }) {
+  const [token, setToken] = useState('')
+  const [records, setRecords] = useState<CaseSummary[]>([])
+  const [nextBefore, setNextBefore] = useState<number | null>(null)
+  const [record, setRecord] = useState<CaseRecord | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function loadCases(access: string, before?: number) {
+    const reply = await request(before ? `cases?before=${before}` : 'cases', access)
+    const page: { items: CaseSummary[]; next_before: number | null } = await reply.json()
+    setRecords(previous => before ? [...previous, ...page.items] : page.items)
+    setNextBefore(page.next_before)
+  }
+
+  async function perform(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await action() }
+    catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  function openCase(id: number) {
+    setRecord(null)
+    return perform(async () => {
+      const reply = await request(`cases/${id}`, token)
+      setRecord(await reply.json())
+    })
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const element = event.currentTarget
+    const form = new FormData(element)
+    return perform(async () => {
+      const reply = await request('cases', token, undefined, {
+          plate: form.get('plate'), vehicle_description: form.get('vehicle_description'),
+          reported_at: new Date(String(form.get('reported_at'))).toISOString(),
+          last_known_location: form.get('last_known_location'), owner_contact: form.get('owner_contact'),
+          contact_verified: form.has('contact_verified'),
+      })
+      const created: CaseRecord = await reply.json()
+      const { id, plate, reported_at, last_known_location, closed_at } = created
+      setRecords(previous => [{ id, plate, reported_at, last_known_location, closed_at }, ...previous])
+      setRecord(created)
+      element.reset()
+    })
+  }
+
+  return <>
+    <div className="page-heading"><h1>Missing vehicle cases</h1>
+      {token && <button disabled={busy} onClick={() => {
+        setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
+      }}>Lock cases</button>}
+    </div>
+    {!token ? <AccessForm label="Case staff access token" unlock={async access => {
+      await loadCases(access)
+      setToken(access)
+    }} /> : <>
+    {error && <p className="notice" role="alert">{error}</p>}
+    <div className="cases-layout">
+      <div className="cases-sidebar">
+        <section className="panel list case-list" aria-label="Saved cases">
+          <div className="panel-heading"><h2>Saved cases</h2>
+            <button disabled={busy} onClick={() => void perform(() => loadCases(token))}>Refresh</button>
+          </div>
+          {records.length ? <ul>
+            {records.map(item => <li key={item.id}>
+              <button className="sighting case-row" aria-pressed={record?.id === item.id} disabled={busy}
+                onClick={() => void openCase(item.id)}>
+                <span>Case #{item.id} · {item.plate}{item.closed_at && ' · Closed'}
+                  <small>Last reported location · {item.last_known_location}</small></span>
+                <time dateTime={item.reported_at}>{new Date(item.reported_at).toLocaleString()}</time>
+              </button>
+            </li>)}
+          </ul> : <p className="empty">No cases have been opened yet.</p>}
+          {nextBefore !== null && <button className="more" disabled={busy}
+            onClick={() => void perform(() => loadCases(token, nextBefore))}>Load older cases</button>}
+        </section>
+        <details className="panel control-form case-record">
+          <summary>Find by case ID</summary>
+          <form className="case-lookup" onSubmit={event => {
+            event.preventDefault()
+            void openCase(Number(new FormData(event.currentTarget).get('id')))
+          }}>
+            <label>Case ID<input name="id" type="number" min="1" step="1" required /></label>
+            <button disabled={busy}>Retrieve case</button>
+          </form>
+        </details>
+        <form className="panel control-form case-record" onSubmit={event => void submit(event)}>
+          <h2>Open a case</h2>
+          <label>Plate<input name="plate" required maxLength={32} /></label>
+          <label>Vehicle description<textarea name="vehicle_description" required maxLength={300} /></label>
+          <label>Reported time<input name="reported_at" type="datetime-local" required /></label>
+          <label>Last reported location<input name="last_known_location" aria-describedby="reported-location-hint"
+            required maxLength={300} /></label>
+          <small id="reported-location-hint">Location supplied when the vehicle was reported missing.</small>
+          <label>Owner contact<input name="owner_contact" required maxLength={300} /></label>
+          <label className="checkbox"><input name="contact_verified" type="checkbox" required /> I verified the owner contact.</label>
+          <button className="primary" disabled={busy}>Open case</button>
+        </form>
+      </div>
+      <div className="cases-workspace">
+        {record ? <section className="panel control-form case-record">
+          <h2>Case #{record.id}</h2>
+          <dl className="case-summary">
+            <div><dt>Plate</dt><dd>{record.plate}</dd></div>
+            <div><dt>Last reported location</dt><dd>{record.last_known_location}</dd></div>
+            <div><dt>Last verified camera sighting</dt><dd>{record.last_verified_sighting ? <>
+              {record.last_verified_sighting.camera}<br />
+              {record.last_verified_sighting.location ?? 'Camera location unavailable'}<br />
+              {captureTime(record.last_verified_sighting)}
+            </> : 'No confirmed camera sighting yet'}</dd></div>
+          </dl>
+          <CaseEmail key={record.id} record={record} access={token} viewToken={viewToken} open={openSighting}
+            report={<dl className="case-summary">
+              <div><dt>Vehicle</dt><dd>{record.vehicle_description}</dd></div>
+              <div><dt>Reported</dt><dd>{new Date(record.reported_at).toLocaleString()}</dd></div>
+              <div><dt>Owner contact</dt><dd>{record.owner_contact}</dd></div>
+              <div><dt>Contact verified</dt><dd>{new Date(record.contact_verified_at).toLocaleString()}</dd></div>
+            </dl>}
+            onChange={updated => {
+              setRecord(current => current?.id === updated.id ? { ...current, ...updated } : current)
+              setRecords(current => current.map(item => item.id === updated.id ? { ...item, closed_at: updated.closed_at } : item))
+            }} />
+        </section> : <p className="panel empty">{busy ? 'Loading case…' : 'Select a saved case to see sightings and evidence.'}</p>}
+      </div>
+    </div>
+    </>}
+  </>
+}

@@ -1,0 +1,289 @@
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from hashlib import sha256
+from io import BytesIO
+from threading import Event, Lock
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from PIL import Image
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+
+from .config import ConfigError, db_engine, check_connection, setting
+from .auth import can_view, can_ingest
+from .camera_connections import router as camera_connections_router
+from .case_actions import router as case_actions_router
+from .db import Camera, Location, Sighting
+from .operations import router
+from .observations import plate_key
+from .email_worker import configured_provider, run_email_worker
+from .review import match_sighting, router as review_router, with_review_statuses
+from .storage import EvidenceStore
+from .traffic import router as traffic_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        tokens = {role: setting(f"TRAXIS_{role.upper()}_TOKEN") for role in ("ingest", "view")}
+        for role in ("admin", "case", "review"):
+            try:
+                tokens[role] = setting(f"TRAXIS_{role.upper()}_TOKEN")
+            except ConfigError:
+                pass
+        if len(set(tokens.values())) != len(tokens):
+            raise ConfigError("TRAXIS access tokens must be distinct.")
+        app.state.tokens = tokens
+        app.state.reviewer = setting("TRAXIS_REVIEWER_NAME") if "review" in tokens else None
+        try:
+            app.state.case_staff = setting("TRAXIS_CASE_STAFF_NAME")
+        except ConfigError:
+            app.state.case_staff = "Case staff"
+        url = setting("SUPABASE_URL")
+        bucket = setting("SUPABASE_STORAGE_BUCKET")
+        secret = setting("SUPABASE_SECRET_KEY")
+        if not url.startswith("https://"):
+            raise ConfigError("SUPABASE_URL")
+        engine = db_engine()
+    except ConfigError as error:
+        raise RuntimeError(str(error)) from None
+    store = EvidenceStore(url, bucket, secret)
+    provider = None
+    worker = None
+    stop_worker = Event()
+    try:
+        try:
+            await run_in_threadpool(check_connection, engine)
+        except Exception:
+            raise RuntimeError("PostgreSQL connection failed. Check DATABASE_URL and network access.") from None
+        try:
+            await run_in_threadpool(store.check_private_bucket)
+        except (HTTPException, ValueError):
+            raise RuntimeError("Verify SUPABASE_URL, SUPABASE_SECRET_KEY and the private SUPABASE_STORAGE_BUCKET.") from None
+        app.state.engine = engine
+        app.state.store = store
+        app.state.preview_lock = Lock()
+        app.state.previews = {}
+        app.state.camera_revisions = {}
+        app.state.camera_tests = {}
+        provider = configured_provider()
+        app.state.email_provider_configured = provider is not None
+        if provider:
+            worker = asyncio.create_task(run_email_worker(engine, provider, stop_worker))
+        yield
+    finally:
+        stop_worker.set()
+        if worker:
+            await worker
+        if provider:
+            provider.client.close()
+        store.client.close()
+        engine.dispose()
+
+
+app = FastAPI(title="TRAXIS", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+try:
+    origins.append(setting("TRAXIS_FRONTEND_ORIGIN"))
+except ConfigError:
+    pass
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"],
+                   allow_headers=["Authorization", "Content-Type"])
+
+app.include_router(router)
+app.include_router(camera_connections_router)
+app.include_router(review_router)
+app.include_router(case_actions_router)
+app.include_router(traffic_router)
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(request: Request, error: SQLAlchemyError):
+    return JSONResponse({"detail": "Sighting database is unavailable."}, status_code=503)
+
+
+Confidence = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Milliseconds = Annotated[int, Field(ge=0, le=2**63 - 1)]
+MAX_IMAGE = 5 * 1024 * 1024
+
+
+class Passage(BaseModel):
+    camera: str = Field(min_length=1, max_length=120)
+    clip_sha256: Digest
+    first_frame: Milliseconds
+    track_id: int = Field(ge=1, le=2**31 - 1)
+    passage_start_ms: Milliseconds
+    timestamp_ms: Milliseconds
+    frame_count: int = Field(ge=1, le=2**31 - 1)
+    raw_ocr: str | None = Field(default=None, max_length=512)
+    read_status: Literal["readable", "uncertain", "unreadable"]
+    vehicle_confidence: Confidence | None = None
+    plate_confidence: Confidence | None = None
+    ocr_confidence: Confidence | None = None
+    camera_id: Annotated[int, Field(gt=0, le=2**63 - 1)] | None = None
+    captured_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_passage(self):
+        self.camera = self.camera.strip()
+        if not self.camera or any(ord(c) < 32 for c in self.camera) or "\x00" in (self.raw_ocr or ""):
+            raise ValueError("Invalid camera label or OCR text.")
+        if self.timestamp_ms < self.passage_start_ms:
+            raise ValueError("Evidence timestamp precedes passage.")
+        if self.read_status != "unreadable" and not (self.raw_ocr or "").strip():
+            raise ValueError("Plate text is required for a reading.")
+        if self.camera_id is None and self.captured_at is not None:
+            raise ValueError("Live capture time requires a registered camera.")
+        return self
+
+
+async def read_image(upload, *, required=False):
+    if upload is None and not required:
+        return None
+    if not isinstance(upload, UploadFile):
+        raise HTTPException(422, "A JPEG evidence image is required.")
+    content = await upload.read(MAX_IMAGE + 1)
+    if len(content) > MAX_IMAGE:
+        raise HTTPException(413, "Evidence images must be at most 5 MiB each.")
+    try:
+        with Image.open(BytesIO(content), formats=["JPEG"]) as image:
+            if image.width * image.height > 16_000_000:
+                raise ValueError("Image dimensions exceed the limit.")
+            image.load()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(422, "Evidence must be a valid JPEG.") from None
+    return content
+
+
+def save_passage(state, passage, vehicle, plate):
+    data = passage.model_dump(exclude={"first_frame", "track_id"})
+    key_plate = plate_key(passage.raw_ocr) if passage.read_status != "unreadable" else None
+    data.update(plate_key=key_plate, normalized_plate=key_plate, observed_at=passage.captured_at)
+    if key_plate is None:
+        data["read_status"] = "unreadable"
+    legacy = passage.camera_id is None
+    identity = (passage.camera if legacy else f"camera-id:{passage.camera_id}", passage.clip_sha256,
+                str(passage.first_frame), str(passage.track_id))
+    key = sha256("\n".join(identity).encode()).hexdigest()
+    exclude = {"camera_id", "captured_at"} if legacy else {"camera"}
+    payload_hash = sha256(passage.model_dump_json(exclude=exclude).encode() + sha256(vehicle).digest()
+                          + (sha256(plate).digest() if plate is not None else b"")).hexdigest()
+    lookup = select(Sighting.id, Sighting.payload_hash, Sighting.captured_at).where(Sighting.passage_key == key)
+
+    def reply(row):
+        # Replaying an interrupted recording can pick a different best frame for the same passage.
+        registered_replay = not legacy and passage.captured_at is None and row.captured_at is None
+        if row.payload_hash != payload_hash and not registered_replay:
+            raise HTTPException(409, "This passage already has a different saved result.")
+        return {"id": row.id, "created": False}
+
+    with Session(state.engine) as session:
+        existing = session.execute(lookup).one_or_none()
+        if existing is None and not legacy:
+            source = session.execute(select(Camera, Location).join(Location, Camera.location_id == Location.id)
+                                     .where(Camera.id == passage.camera_id)).one_or_none()
+            if source is None or (source[0].source_type == "mjpeg") != (passage.captured_at is not None):
+                raise HTTPException(422, "Passage source does not match the registered camera.")
+            camera, location = source
+            data.update(camera=camera.name, location_name=location.name, latitude=location.latitude,
+                        longitude=location.longitude)
+            if passage.captured_at is None and camera.recording_started_at is not None:
+                try:
+                    data["observed_at"] = camera.recording_started_at + timedelta(milliseconds=passage.timestamp_ms)
+                except OverflowError:
+                    raise HTTPException(422, "Recording offset exceeds the supported date range.") from None
+    if existing is not None:
+        return reply(existing)
+
+    mode = "live" if passage.captured_at is not None else "replay"
+    prefix = f"{mode}/{key}/{payload_hash}"
+    vehicle_path = f"{prefix}/vehicle.jpg"
+    plate_path = f"{prefix}/plate.jpg" if plate is not None else None
+    state.store.upload(vehicle_path, vehicle)
+    if plate_path is not None:
+        state.store.upload(plate_path, plate)
+
+    statement = insert(Sighting).values(
+        **data, passage_key=key, payload_hash=payload_hash, vehicle_path=vehicle_path, plate_path=plate_path,
+    ).on_conflict_do_nothing(index_elements=[Sighting.passage_key]).returning(Sighting.id)
+    with Session(state.engine) as session, session.begin():
+        new_id = session.scalar(statement)
+        if new_id is None:
+            return reply(session.execute(lookup).one())
+        match_sighting(session, new_id, key_plate, data["observed_at"])
+    return {"id": new_id, "created": True}
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/api/sightings", dependencies=[Depends(can_ingest)])
+async def ingest(request: Request):
+    length = request.headers.get("content-length", "")
+    if length.isdecimal() and int(length) > MAX_IMAGE * 2 + 65536:
+        raise HTTPException(413, "Evidence request is too large.")
+    async with request.form(max_files=2, max_fields=1, max_part_size=4096) as parts:
+        try:
+            passage = Passage.model_validate_json(parts.get("metadata", ""))
+        except ValidationError:
+            raise HTTPException(422, "Invalid passage metadata.") from None
+        vehicle = await read_image(parts.get("vehicle"), required=True)
+        plate = await read_image(parts.get("plate"))
+    if plate is None and any(value is not None for value in
+                             (passage.raw_ocr, passage.plate_confidence, passage.ocr_confidence)):
+        raise HTTPException(422, "A plate crop is required with plate model output.")
+    result = await run_in_threadpool(save_passage, request.app.state, passage, vehicle, plate)
+    return JSONResponse(result, status_code=201 if result["created"] else 200)
+
+
+@app.get("/api/sightings", dependencies=[Depends(can_view)])
+def sightings(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 100,
+              before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+              camera_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+              plate: Annotated[str | None, Query(max_length=64)] = None):
+    query = select(Sighting).order_by(Sighting.id.desc()).limit(limit)
+    if before is not None:
+        query = query.where(Sighting.id < before)
+    if camera_id is not None:
+        query = query.where(Sighting.camera_id == camera_id)
+    if plate is not None:
+        key = plate_key(plate)
+        if key is None:
+            raise HTTPException(422, "Enter a plate using letters, numbers, spaces or hyphens.")
+        query = query.where(Sighting.plate_key == key)
+    with Session(request.app.state.engine) as session:
+        items = with_review_statuses(session, list(session.scalars(query)))
+    return JSONResponse(items, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/sightings/{sighting_id}", dependencies=[Depends(can_view)])
+def sighting(request: Request, sighting_id: int):
+    with Session(request.app.state.engine) as session:
+        row = session.get(Sighting, sighting_id)
+        if row is None:
+            raise HTTPException(404, "Sighting not found.")
+        return JSONResponse(with_review_statuses(session, [row])[0], headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/sightings/{sighting_id}/evidence/{kind}", dependencies=[Depends(can_view)])
+def evidence(request: Request, sighting_id: int, kind: Literal["vehicle", "plate"]):
+    with Session(request.app.state.engine) as session:
+        row = session.get(Sighting, sighting_id)
+        path = (row.vehicle_path if kind == "vehicle" else row.plate_path) if row else None
+    if not path:
+        raise HTTPException(404, "Evidence image not found.")
+    image = request.app.state.store.download(path)
+    return Response(image, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})

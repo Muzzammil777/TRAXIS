@@ -1,0 +1,353 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { labels, localDateTime, request, sightingTime } from './api'
+import type { Sighting } from './api'
+import { CameraRegistration } from './cameraRegistration'
+
+type CameraMode = 'stopped' | 'test' | 'running'
+type Camera = {
+  id: number
+  name: string
+  location_id: number
+  location: string
+  source_type: 'replay' | 'mjpeg'
+  sample_hz: number
+  revision: number
+  mode: CameraMode
+  source_ref?: string
+  recording_started_at?: string | null
+  status?: 'stopped' | 'waiting' | 'connecting' | 'running' | 'tested' | 'ended' | 'stale' | 'unavailable'
+  sequence?: number
+  run_id?: string
+  has_image?: boolean
+  frame_at?: string | null
+  frame_age_ms?: number | null
+  rate_hz?: number
+  mean_delay_ms?: number | null
+  processed?: number
+  dropped?: number
+}
+
+type Location = { id: number; name: string }
+type CameraLink = { from_camera_id: number; to_camera_id: number; from_camera: string; to_camera: string }
+const states = {
+  stopped: 'Stopped', connecting: 'Connecting', running: 'Running', waiting: 'Waiting for laptop',
+  tested: 'Frame received', ended: 'ENDED', stale: 'STALE', unavailable: 'Unavailable',
+}
+
+export function AccessForm({ label, unlock }: { label: string; unlock: (token: string) => Promise<void> }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const token = String(new FormData(event.currentTarget).get('token')).trim()
+    setBusy(true)
+    setError('')
+    try { await unlock(token) } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <form className="panel unlock" onSubmit={submit}>
+    <label htmlFor="role-token">{label}</label>
+    <input type="password" name="token" id="role-token" autoComplete="off" required />
+    {error && <p className="notice" role="alert">{error}</p>}
+    <button className="primary" disabled={busy}>Unlock</button>
+  </form>
+}
+
+export function useCameras(token: string, enabled: boolean) {
+  const [cameras, setCameras] = useState<Camera[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!token || !enabled) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const reply = await request('operations', token, controller.signal)
+        setCameras(await reply.json())
+        setError('')
+      } catch {
+        if (!controller.signal.aborted) setError('Camera status is unavailable. Retrying…')
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 450)
+      }
+    }
+    void poll()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [token, enabled])
+  return { cameras, error }
+}
+
+function Preview({ camera, token }: { camera: Camera; token: string }) {
+  const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+  const { id, sequence, has_image: hasImage, run_id: runId } = camera
+  useEffect(() => {
+    if (!hasImage) return
+    let timer: ReturnType<typeof setTimeout>
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const reply = await request(`cameras/${id}/preview`, token, controller.signal)
+        const data = await reply.blob()
+        if (!controller.signal.aborted) {
+          const image = URL.createObjectURL(data)
+          setUrl(image)
+          setFailed(false)
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setFailed(true)
+          timer = setTimeout(load, 1000)
+        }
+      }
+    }
+    void load()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [id, sequence, runId, token, hasImage])
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
+  return <div className="image-stage vehicle camera-preview">
+    {hasImage && url ? <img src={url} alt={`${camera.name} camera frame`} /> :
+      <p>{failed ? 'Preview unavailable. Retrying…' : 'Waiting for a camera frame'}</p>}
+  </div>
+}
+
+function CameraTile({ camera, token }: { camera: Camera; token: string }) {
+  const status = camera.status ?? 'waiting'
+  return <section className="panel camera-panel" aria-label={camera.name}>
+    <div className="panel-heading">
+      <div><h2>{camera.name}</h2><small>{camera.location} · Camera #{camera.id}</small></div>
+      <div className="feed-labels">
+        <span className="replay">{camera.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</span>
+        {states[status] && <span className={`feed-status ${status}`}>{states[status]}</span>}
+      </div>
+    </div>
+    <Preview camera={camera} token={token} key={camera.revision} />
+    <div className="camera-stats">
+      <span>Last frame <code>{camera.frame_at ? new Date(camera.frame_at).toLocaleTimeString() : '—'}</code></span>
+      <span>Frame age <code>{camera.frame_age_ms != null ? `${(camera.frame_age_ms / 1000).toFixed(1)} s` : '—'}</code></span>
+      <span>Processing <code>{camera.rate_hz != null ? `${camera.rate_hz.toFixed(2)} / ${camera.sample_hz} fps` : '—'}</code></span>
+      <span>Mean delay <code>{camera.mean_delay_ms != null ? `${Math.round(camera.mean_delay_ms)} ms` : '—'}</code></span>
+    </div>
+  </section>
+}
+
+function RecentSightings({ camera, token, open }: { camera: Camera; token: string; open: (id: number) => void }) {
+  const [rows, setRows] = useState<Sighting[]>([])
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function load() {
+      try {
+        const reply = await request(`sightings?camera_id=${camera.id}&limit=8`, token, controller.signal)
+        const data: Sighting[] = await reply.json()
+        setRows(data.sort((a, b) => a.clip_sha256 === b.clip_sha256
+          ? b.timestamp_ms - a.timestamp_ms || b.id - a.id
+          : (b.captured_at ?? '').localeCompare(a.captured_at ?? '') || b.id - a.id))
+        setFailed(false)
+      } catch {
+        if (!controller.signal.aborted) setFailed(true)
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(load, 2500)
+      }
+    }
+    void load()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [camera.id, token])
+  return <div className="recent-camera">
+    <h3>{camera.name}</h3>
+    {failed ? <p>Recent sightings unavailable.</p> : rows.length ? <ul>{rows.map(row =>
+      <li key={row.id}><button className="sighting" onClick={() => open(row.id)}>
+        <span>Sighting #{row.id}</span><code>{sightingTime(row)}</code><span>
+          {row.normalized_plate ?? labels[row.read_status]}
+          {row.read_status === 'uncertain' && <small>Uncertain read</small>}
+        </span>
+      </button></li>)}</ul> : <p>No sightings yet.</p>}
+  </div>
+}
+
+export function Operations({ token, cameras, open, incidents }: {
+  token: string; cameras: Camera[]; open: (id: number) => void; incidents: ReactNode
+}) {
+  const [location, setLocation] = useState('')
+  const [locations, setLocations] = useState<Location[]>([])
+  useEffect(() => {
+    const controller = new AbortController()
+    request('operations/locations', token, controller.signal)
+      .then(response => response.json()).then(setLocations).catch(() => {})
+    return () => controller.abort()
+  }, [token, cameras.length])
+  const visible = cameras.filter(camera => !location || String(camera.location_id) === location)
+  return <>
+    <div className="page-heading"><h1>Operations</h1>
+      <label className="location-filter">Locations <select value={location} onChange={e => setLocation(e.target.value)}>
+        <option value="">All locations</option>
+        {locations.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+      </select></label>
+    </div>
+    <div className="operations-layout"><div>{visible.length ? <>
+      <div className="camera-wall">{visible.map(camera => <CameraTile key={camera.id} {...{ camera, token }} />)}</div>
+      <section className="panel recent">
+        <div className="panel-heading"><h2>Recent sightings</h2></div>
+        <div className="recent-grid">{visible.map(camera =>
+          <RecentSightings key={camera.id} {...{ camera, token, open }} />)}</div>
+      </section>
+    </> : <p className="panel empty">Register a camera in Settings to see its preview here.</p>}</div>
+      {incidents}
+    </div>
+  </>
+}
+
+export function Settings({ token, cameras, showOperations }: { token: string; cameras: Camera[]; showOperations: () => void }) {
+  const [admin, setAdmin] = useState('')
+  const [locations, setLocations] = useState<Location[]>([])
+  const [configs, setConfigs] = useState<Camera[]>([])
+  const [links, setLinks] = useState<CameraLink[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [deleteId, setDeleteId] = useState<number | null>(null)
+
+  async function removeCamera(id: number) {
+    setBusy(true)
+    setError('')
+    try {
+      await request(`cameras/${id}`, admin, undefined, undefined, 'DELETE')
+      setConfigs(previous => previous.filter(camera => camera.id !== id))
+      setDeleteId(null)
+    } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }
+  async function reload(role: string) {
+    const [locationReply, cameraReply, linkReply] = await Promise.all([
+      request('locations', role), request('cameras', role), request('camera-links', role),
+    ])
+    setLocations(await locationReply.json())
+    setConfigs(await cameraReply.json())
+    setLinks(await linkReply.json())
+  }
+  async function save(path: string, body?: object, reset?: HTMLFormElement) {
+    setBusy(true)
+    setError('')
+    try {
+      await request(path, admin, undefined, body, body ? 'POST' : 'DELETE')
+      await reload(admin)
+      reset?.reset()
+    } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <>
+    <div className="page-heading"><h1>Settings</h1>{admin && <button onClick={() => {
+      setAdmin(''); setError(''); setConfigs([]); setLocations([]); setLinks([]); setDeleteId(null)
+    }}>Lock settings</button>}</div>
+    {!admin ? <AccessForm label="Administrator access token" unlock={async role => {
+      await reload(role)
+      setAdmin(role)
+    }} /> : <>
+      {error && <p className="notice" role="alert">{error}</p>}
+      <div className="settings-grid camera-settings-grid">
+        <form className="panel control-form" onSubmit={event => {
+          event.preventDefault()
+          const fields = new FormData(event.currentTarget)
+          const latitude = fields.get('latitude')
+          const longitude = fields.get('longitude')
+          void save('locations', { name: fields.get('name'), latitude: latitude ? Number(latitude) : null,
+            longitude: longitude ? Number(longitude) : null }, event.currentTarget)
+        }}>
+          <h2>Add location</h2>
+          <label>Location name<input name="name" required maxLength={120} /></label>
+          <fieldset className="connection-fields">
+            <legend>Camera plot coordinates (optional)</legend>
+            <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" /></label>
+            <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" /></label>
+          </fieldset>
+          <button className="primary" disabled={busy}>Add location</button>
+        </form>
+        <CameraRegistration token={admin} locations={locations} save={async body => {
+          await request('cameras', admin, undefined, body)
+          if (body.start) showOperations()
+          else await reload(admin)
+        }} />
+        <section className="panel control-form" aria-label="Rename a location">
+          <h2>Rename a location</h2>
+          <form className="control-form" onSubmit={event => {
+            event.preventDefault()
+            const fields = new FormData(event.currentTarget)
+            void save(`locations/${fields.get('id')}/name`, { name: fields.get('new-name') }, event.currentTarget)
+          }}>
+            <label>Location <select name="id" aria-label="Location" required>
+              {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
+            </select></label>
+            <label>New location name <input name="new-name" required maxLength={120} /></label>
+            <button disabled={busy || !locations.length}>Rename location</button>
+          </form>
+          <p>Past sightings keep the location name recorded at capture.</p>
+        </section>
+        <section className="panel control-form" aria-label="Camera connections">
+          <h2>Camera connections</h2>
+          <p>Add a connection in each permitted direction. Cases use these links to check coverage between sightings.</p>
+          <form className="camera-actions" onSubmit={event => {
+            event.preventDefault()
+            const fields = new FormData(event.currentTarget)
+            void save('camera-links', { from_camera_id: Number(fields.get('from')),
+              to_camera_id: Number(fields.get('to')) }, event.currentTarget)
+          }}>
+            <label>From camera <select name="from" required defaultValue="">
+              <option value="" disabled>Choose camera</option>
+              {configs.map(camera => <option key={camera.id} value={camera.id}>{camera.name} (#{camera.id})</option>)}
+            </select></label>
+            <label>To camera <select name="to" required defaultValue="">
+              <option value="" disabled>Choose camera</option>
+              {configs.map(camera => <option key={camera.id} value={camera.id}>{camera.name} (#{camera.id})</option>)}
+            </select></label>
+            <button disabled={busy || configs.length < 2}>Add connection</button>
+          </form>
+          {links.length ? <ul className="camera-links">{links.map(link => <li
+            key={`${link.from_camera_id}-${link.to_camera_id}`}>
+            <span>{link.from_camera} (#{link.from_camera_id}) → {link.to_camera} (#{link.to_camera_id})</span>
+            <button disabled={busy} onClick={() => void save(`camera-links/${link.from_camera_id}/${link.to_camera_id}`)}>
+              Remove</button>
+          </li>)}</ul> : <p>No camera connections configured.</p>}
+        </section>
+      </div>
+      <div className="camera-wall settings-cameras">{configs.map(config => {
+        const live = cameras.find(camera => camera.id === config.id && camera.revision === config.revision)
+        return <div className="camera-control" key={config.id}>
+          <CameraTile camera={live ?? config} token={token} />
+          <p>{config.source_ref}</p>
+          <form className="camera-actions" onSubmit={event => {
+            event.preventDefault()
+            void save(`cameras/${config.id}/mode`, { mode: config.mode,
+              sample_hz: Number(new FormData(event.currentTarget).get('sample_hz')) })
+          }}>
+            <label>Samples/s <input type="number" name="sample_hz" key={config.sample_hz} defaultValue={config.sample_hz}
+              min=".2" max="5" step=".1" required /></label>
+            <button disabled={busy}>Save rate</button>
+          </form>
+          {config.source_type === 'replay' && <form className="camera-actions" onSubmit={event => {
+            event.preventDefault()
+            const value = new FormData(event.currentTarget).get('recording')
+            void save(`cameras/${config.id}/mode`, { mode: config.mode,
+              recording_started_at: value ? new Date(String(value)).toISOString() : null })
+          }}>
+            <label>Recording start time <input className="recording-time" type="datetime-local" name="recording" step="1"
+              key={config.recording_started_at} defaultValue={localDateTime(config.recording_started_at)} /></label>
+            <button disabled={busy}>Save recording time</button>
+          </form>}
+          <div className="camera-actions">{([['test', 'Test frame'], ['running', 'Start'], ['stopped', 'Stop']] as const).map(([mode, label]) =>
+            <button key={mode} disabled={busy} onClick={() => void save(`cameras/${config.id}/mode`, { mode })}>{label}</button>)}
+            <button className="camera-delete" disabled={busy} onClick={() => setDeleteId(config.id)}>Delete camera</button>
+          </div>
+          {deleteId === config.id && <div className="panel control-form camera-delete-confirm" role="group" aria-label={`Delete ${config.name}`}>
+            <h3>Delete {config.name}?</h3>
+            <p>The feed will stop. Its saved sightings and evidence will remain available.</p>
+            <div className="camera-actions">
+              <button autoFocus disabled={busy} onClick={() => setDeleteId(null)}>Cancel</button>
+              <button className="camera-delete" disabled={busy} onClick={() => void removeCamera(config.id)}>Confirm delete</button>
+            </div>
+          </div>}
+        </div>
+      })}</div>
+    </>}
+  </>
+}
