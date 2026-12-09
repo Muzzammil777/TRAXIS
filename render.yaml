@@ -1,0 +1,52 @@
+# TRAXIS demo hosting. The Windows camera worker remains on the laptop.
+# Run the existing Alembic upgrade against the target DB before initial sync.
+services:
+  - type: web
+    name: traxis-muzzammil-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: backend
+    autoDeployTrigger: 'off'
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn traxis.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: '3.11.14'
+      - key: TRAXIS_OBSERVATION_TIME_ZONE
+        value: Asia/Kolkata
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: TRAXIS_INGEST_TOKEN
+        sync: false
+      - key: TRAXIS_VIEW_TOKEN
+        sync: false
+      - key: TRAXIS_ADMIN_TOKEN
+        sync: false
+      - key: TRAXIS_CASE_TOKEN
+        sync: false
+      - key: TRAXIS_REVIEW_TOKEN
+        sync: false
+      - key: TRAXIS_REVIEWER_NAME
+        sync: false
+      - key: TRAXIS_FRONTEND_ORIGIN
+        sync: false
+  - type: web
+    name: traxis-muzzammil-dashboard
+    runtime: static
+    rootDir: frontend
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: '22.22.0'
+      - key: VITE_API_URL
+        sync: false
