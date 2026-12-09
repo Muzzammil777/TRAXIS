@@ -57,6 +57,49 @@ def configure(client, page):
     return cameras
 
 
+def check_camera_edit(page, client, camera, earlier_id):
+    camera_id = camera["id"]
+    path = f"cameras/{camera_id}/details"
+    historical = get(client, f"sightings/{earlier_id}", "view")
+    config = next(row for row in get(client, "agent/cameras", "ingest") if row["id"] == camera_id)
+    data = {"name": "Renamed Live Camera", "location_id": config["location_id"]}
+    assert client.post(path, headers=auth("view"), json=data).status_code == 401
+    assert client.post(path, headers=auth("admin"), json={**data, "name": "   "}).status_code == 422
+    assert client.post(path, headers=auth("admin"), json={**data, "location_id": 9223372036854775807}).status_code == 404
+
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_label("Location name", exact=True).fill("New Campus Entrance")
+    page.get_by_label("Latitude", exact=True).fill("11.25")
+    page.get_by_label("Longitude", exact=True).fill("78.5")
+    page.get_by_role("button", name="Add location", exact=True).click()
+    card = page.locator(".camera-control").filter(has=page.get_by_role("region", name=camera["name"], exact=True))
+    card.get_by_text("Edit camera", exact=True).click()
+    edit = card.get_by_role("form", name="Camera details")
+    expect(edit.get_by_label("Camera name")).to_have_value(camera["name"])
+    expect(edit.get_by_label("Location")).to_have_value(str(config["location_id"]))
+    edit.get_by_label("Camera name").fill(data["name"])
+    edit.get_by_label("Location").select_option(label="New Campus Entrance")
+    edit.get_by_role("button", name="Save camera details").click()
+    updated = page.get_by_role("region", name=data["name"], exact=True)
+    expect(updated.get_by_text(f"New Campus Entrance · Camera #{camera_id}")).to_be_visible()
+
+    after = next(row for row in get(client, "agent/cameras", "ingest") if row["id"] == camera_id)
+    assert after["location"] == "New Campus Entrance" and after["location_id"] != config["location_id"]
+    for field in ("mode", "revision", "sample_hz", "source_type", "source_ref"):
+        assert after[field] == config[field], field
+    assert get(client, f"sightings/{earlier_id}", "view") == historical
+    _, fresh_id = ingest(client, after, 507, "UNLISTED507", 1_000, captured_at="2026-02-10T05:15:00Z")
+    fresh = get(client, f"sightings/{fresh_id}", "view")
+    assert (fresh["camera"], fresh["location"], fresh["latitude"], fresh["longitude"]) == (
+        data["name"], "New Campus Entrance", 11.25, 78.5,
+    )
+
+    page.get_by_role("button", name="Operations", exact=True).click()
+    page.get_by_label("Locations").select_option(label="New Campus Entrance")
+    expect(updated.get_by_text(f"New Campus Entrance · Camera #{camera_id}")).to_be_visible()
+    expect(page.get_by_role("region", name="North Gate", exact=True)).to_have_count(0)
+
+
 def exercise(page, client, engine, provider, mock):
     page.goto(UI)
     page.wait_for_load_state("networkidle")
@@ -124,8 +167,7 @@ def exercise(page, client, engine, provider, mock):
     expect(page.get_by_text("No passages in the selected window.")).to_be_visible()
 
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_label("Administrator access token").fill("fixture-admin")
-    page.get_by_role("button", name="Unlock", exact=True).click()
+    expect(page.get_by_label("Administrator access token")).to_have_count(0)
     rename = page.get_by_role("region", name="Rename a location")
     rename.get_by_label("Location", exact=True).select_option(str(north["location_id"]))
     rename.get_by_label("New location name").fill("Renamed campus gate")
@@ -168,6 +210,10 @@ def exercise(page, client, engine, provider, mock):
     expect(evidence.get_by_role("img", name="Vehicle evidence")).to_be_visible()
     expect(page.get_by_role("region", name="Notification history").get_by_text(f"Sighting #{second} · Submitted")).to_be_visible()
 
+    page.get_by_role("button", name="Watchlist", exact=True).click()
+    expect(page.get_by_role("region", name="Watchlist entries")).to_be_visible()
+    expect(page.get_by_label("Review access token")).to_have_count(0)
+
     page.get_by_role("button", name="Operations", exact=True).click()
     expect(panel.get_by_text("No incidents awaiting review.")).to_be_visible()
     panel.get_by_label("Incident status").select_option("confirmed")
@@ -181,14 +227,18 @@ def exercise(page, client, engine, provider, mock):
     alert.get_by_role("button", name="Review alert").click()
     expect(panel.get_by_text("Independent fixture flag")).to_be_visible()
     expect(incident_map.get_by_role("button", name="Sighting 1: Remote Gate")).to_have_attribute("aria-pressed", "true")
-    page.get_by_label("Review access token").fill("fixture-review")
-    panel.get_by_role("button", name="Unlock", exact=True).click()
+    expect(panel.get_by_label("Review access token")).to_have_count(0)
     expect(panel.get_by_role("button", name="Confirm sighting and notify owner")).to_have_count(0)
     panel.get_by_label("Decision reason").fill("Flagged fixture reviewed")
     panel.get_by_role("button", name="Confirm match").click()
     expect(panel.get_by_text("Flagged fixture reviewed")).to_be_visible()
     post(client, f"watchlist/{flag['id']}/retire", "review", {})
     assert not get(client, "incidents", "view")["items"] and len(mock.calls) == 1
+
+    page.get_by_role("button", name="Cases", exact=True).click()
+    expect(page.get_by_label("Case staff access token")).to_have_count(0)
+    select_case(page, case_id)
+    check_camera_edit(page, client, remote, unknown)
     return case_id, details, middle
 
 
@@ -211,6 +261,22 @@ def main():
                     print(f"Browser/API rehearsal completed in {monotonic() - started:.1f} s.", flush=True)
                     if screenshot := os.getenv("TRAXIS_M5_SCREENSHOT"):
                         page.screenshot(path=screenshot, full_page=True)
+                    page.get_by_role("button", name="Watchlist", exact=True).click()
+                    page.get_by_role("button", name="Lock review access").click()
+                    page.get_by_label("Review access token").fill("fixture-view")
+                    page.get_by_role("button", name="Unlock", exact=True).click()
+                    expect(page.get_by_role("alert")).to_contain_text("Enter a valid access token")
+                    page.get_by_label("Review access token").fill("fixture-review")
+                    page.get_by_role("button", name="Unlock", exact=True).click()
+                    expect(page.get_by_role("region", name="Watchlist entries")).to_be_visible()
+                    page.get_by_role("button", name="Lock workspace").click()
+                    expect(page.get_by_role("navigation", name="Workspace")).to_have_count(0)
+                    page.get_by_label("Evidence access token").fill("fixture-view")
+                    page.get_by_role("button", name="Unlock evidence").click()
+                    for tab, label in (("Settings", "Administrator access token"), ("Cases", "Case staff access token"),
+                                       ("Watchlist", "Review access token")):
+                        page.get_by_role("button", name=tab, exact=True).click()
+                        expect(page.get_by_label(label)).to_be_visible()
                     browser.close()
             with server(backend, ROOT, env, API + "/api/health"):
                 assert get(client, f"cases/{case_id}", "case") == details

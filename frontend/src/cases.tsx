@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { captureTime, request } from './api'
 import { AccessForm } from './operations'
@@ -19,20 +19,34 @@ type CaseRecord = CaseEmailData & {
 
 type CaseSummary = Pick<CaseRecord, 'id' | 'plate' | 'reported_at' | 'last_known_location' | 'closed_at'>
 
-export function Cases({ openSighting, viewToken }: { openSighting: (id: number) => void; viewToken: string }) {
-  const [token, setToken] = useState('')
+export function Cases({ openSighting, viewToken, token, setToken }: {
+  openSighting: (id: number) => void; viewToken: string; token: string; setToken: (value: string) => void
+}) {
   const [records, setRecords] = useState<CaseSummary[]>([])
   const [nextBefore, setNextBefore] = useState<number | null>(null)
   const [record, setRecord] = useState<CaseRecord | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  async function loadCases(access: string, before?: number) {
-    const reply = await request(before ? `cases?before=${before}` : 'cases', access)
+  async function loadCases(access: string, before?: number, signal?: AbortSignal) {
+    const reply = await request(before ? `cases?before=${before}` : 'cases', access, signal)
     const page: { items: CaseSummary[]; next_before: number | null } = await reply.json()
+    if (signal?.aborted) return
     setRecords(previous => before ? [...previous, ...page.items] : page.items)
     setNextBefore(page.next_before)
   }
+
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+    setBusy(true)
+    void loadCases(token, undefined, controller.signal).catch(err => {
+      if (!controller.signal.aborted) setError((err as Error).message)
+    }).finally(() => {
+      if (!controller.signal.aborted) setBusy(false)
+    })
+    return () => controller.abort()
+  }, [token])
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
@@ -75,8 +89,8 @@ export function Cases({ openSighting, viewToken }: { openSighting: (id: number) 
         setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
       }}>Lock cases</button>}
     </div>
-    {!token ? <AccessForm label="Case staff access token" unlock={async access => {
-      await loadCases(access)
+    {!token ? <AccessForm label="Case staff access token" purpose="Unlock cases and private owner details for this session." unlock={async access => {
+      await request('cases', access)
       setToken(access)
     }} /> : <>
     {error && <p className="notice" role="alert">{error}</p>}
@@ -95,7 +109,7 @@ export function Cases({ openSighting, viewToken }: { openSighting: (id: number) 
                 <time dateTime={item.reported_at}>{new Date(item.reported_at).toLocaleString()}</time>
               </button>
             </li>)}
-          </ul> : <p className="empty">No cases have been opened yet.</p>}
+          </ul> : <p className="empty">{busy ? 'Loading cases…' : 'No cases have been opened yet.'}</p>}
           {nextBefore !== null && <button className="more" disabled={busy}
             onClick={() => void perform(() => loadCases(token, nextBefore))}>Load older cases</button>}
         </section>

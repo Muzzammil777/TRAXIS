@@ -256,7 +256,7 @@ def test_workflow(page, client):
     page.get_by_label("Incident status").select_option("dismissed")
     expect(incidents.get_by_role("button", name="TEST204 North Gate", exact=False)).to_be_visible(timeout=20000)
 
-    unlock_cases(page)
+    page.get_by_role("button", name="Cases", exact=True).click()
     select_case(page, case_id)
     details = get(client, f"cases/{case_id}", "case")
     assert details["last_known_location"] == REPORTED_LOCATION

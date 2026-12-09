@@ -35,7 +35,9 @@ const states = {
   tested: 'Frame received', ended: 'ENDED', stale: 'STALE', unavailable: 'Unavailable',
 }
 
-export function AccessForm({ label, unlock }: { label: string; unlock: (token: string) => Promise<void> }) {
+export function AccessForm({ label, purpose, unlock }: {
+  label: string; purpose: string; unlock: (token: string) => Promise<void>
+}) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -47,8 +49,8 @@ export function AccessForm({ label, unlock }: { label: string; unlock: (token: s
     finally { setBusy(false) }
   }
   return <form className="panel unlock" onSubmit={submit}>
-    <label htmlFor="role-token">{label}</label>
-    <input type="password" name="token" id="role-token" autoComplete="off" required />
+    <p>{purpose}</p>
+    <label>{label}<input type="password" name="token" autoComplete="off" required /></label>
     {error && <p className="notice" role="alert">{error}</p>}
     <button className="primary" disabled={busy}>Unlock</button>
   </form>
@@ -199,8 +201,9 @@ export function Operations({ token, cameras, open, incidents }: {
   </>
 }
 
-export function Settings({ token, cameras, showOperations }: { token: string; cameras: Camera[]; showOperations: () => void }) {
-  const [admin, setAdmin] = useState('')
+export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
+  token: string; cameras: Camera[]; showOperations: () => void; admin: string; setAdmin: (value: string) => void
+}) {
   const [locations, setLocations] = useState<Location[]>([])
   const [configs, setConfigs] = useState<Camera[]>([])
   const [links, setLinks] = useState<CameraLink[]>([])
@@ -218,14 +221,25 @@ export function Settings({ token, cameras, showOperations }: { token: string; ca
     } catch (err) { setError((err as Error).message) }
     finally { setBusy(false) }
   }
-  async function reload(role: string) {
-    const [locationReply, cameraReply, linkReply] = await Promise.all([
-      request('locations', role), request('cameras', role), request('camera-links', role),
+  async function reload(role: string, signal?: AbortSignal) {
+    const [places, cameraList, connections] = await Promise.all([
+      request('locations', role, signal).then(response => response.json()),
+      request('cameras', role, signal).then(response => response.json()),
+      request('camera-links', role, signal).then(response => response.json()),
     ])
-    setLocations(await locationReply.json())
-    setConfigs(await cameraReply.json())
-    setLinks(await linkReply.json())
+    if (signal?.aborted) return
+    setLocations(places)
+    setConfigs(cameraList)
+    setLinks(connections)
   }
+  useEffect(() => {
+    if (!admin) return
+    const controller = new AbortController()
+    void reload(admin, controller.signal).catch(err => {
+      if (!controller.signal.aborted) setError((err as Error).message)
+    })
+    return () => controller.abort()
+  }, [admin])
   async function save(path: string, body?: object, reset?: HTMLFormElement) {
     setBusy(true)
     setError('')
@@ -240,8 +254,8 @@ export function Settings({ token, cameras, showOperations }: { token: string; ca
     <div className="page-heading"><h1>Settings</h1>{admin && <button onClick={() => {
       setAdmin(''); setError(''); setConfigs([]); setLocations([]); setLinks([]); setDeleteId(null)
     }}>Lock settings</button>}</div>
-    {!admin ? <AccessForm label="Administrator access token" unlock={async role => {
-      await reload(role)
+    {!admin ? <AccessForm label="Administrator access token" purpose="Unlock camera and location settings for this session." unlock={async role => {
+      await request('locations', role)
       setAdmin(role)
     }} /> : <>
       {error && <p className="notice" role="alert">{error}</p>}
@@ -313,8 +327,23 @@ export function Settings({ token, cameras, showOperations }: { token: string; ca
       <div className="camera-wall settings-cameras">{configs.map(config => {
         const live = cameras.find(camera => camera.id === config.id && camera.revision === config.revision)
         return <div className="camera-control" key={config.id}>
-          <CameraTile camera={live ?? config} token={token} />
+          <CameraTile camera={live ? { ...live, name: config.name, location: config.location } : config} token={token} />
           <p>{config.source_ref}</p>
+          <details className="panel camera-details">
+            <summary>Edit camera</summary>
+            <form className="control-form" aria-label="Camera details" onSubmit={event => {
+              event.preventDefault()
+              const fields = new FormData(event.currentTarget)
+              void save(`cameras/${config.id}/details`, { name: fields.get('name'),
+                location_id: Number(fields.get('location')) })
+            }}>
+              <label>Camera name <input name="name" key={config.name} defaultValue={config.name} required maxLength={120} /></label>
+              <label>Location <select name="location" key={config.location_id} defaultValue={config.location_id} required>
+                {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
+              </select></label>
+              <button disabled={busy}>Save camera details</button>
+            </form>
+          </details>
           <form className="camera-actions" onSubmit={event => {
             event.preventDefault()
             void save(`cameras/${config.id}/mode`, { mode: config.mode,

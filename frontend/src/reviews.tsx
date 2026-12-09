@@ -56,11 +56,7 @@ export function reviewText(sighting: Sighting) {
   return sighting.review_statuses?.map(status => reviewLabels[status]).join(' · ') || 'No watchlist incident'
 }
 
-async function reviewer(access: string) {
-  const response = await request('review/access', access)
-  const result: { reviewer: string } = await response.json()
-  return result.reviewer
-}
+export type ReviewAccess = { token: string; name: string }
 
 function ReviewActions({ incident, access, submit }: {
   incident: Incident; access: string; submit: (value: Incident) => void
@@ -93,14 +89,14 @@ function ReviewActions({ incident, access, submit }: {
   </form>
 }
 
-export function Incidents({ token }: { token: string }) {
+export function Incidents({ token, review, unlockReview }: {
+  token: string; review: ReviewAccess | null; unlockReview: (access: string) => Promise<void>
+}) {
   const [filter, setFilter] = useState<ReviewStatus>('pending')
   const [rows, setRows] = useState<Incident[]>([])
   const [next, setNext] = useState<number | null>(null)
   const [older, setOlder] = useState(false)
   const [selected, setSelected] = useState<Incident | null>(null)
-  const [access, setAccess] = useState('')
-  const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [newestAlert, setNewestAlert] = useState<Incident | null>(null)
@@ -146,7 +142,7 @@ export function Incidents({ token }: { token: string }) {
         <option value="dismissed">Dismissed</option>
       </select>
     </div>
-    {filter === 'pending' && <p className="incident-body pending-count" role="status">
+    {filter === 'pending' && <p className={rows.length ? 'incident-body pending-count' : 'incident-body'} role="status">
       {rows.length ? `${rows.length}${next !== null ? '+' : ''} awaiting review`
         : pendingReady ? 'No incidents awaiting review.' : 'Checking for incidents…'}
     </p>}
@@ -209,15 +205,14 @@ export function Incidents({ token }: { token: string }) {
         <p className="read-state uncertain">Verified owner email needed.</p>}
       {incident.status === 'pending' && incident.case_open && incident.verified_email_available && !row.observed_at &&
         <p className="read-state uncertain">Observation time needed for owner email.</p>}
-      {incident.status === 'pending' && (access ? <>
-        <p>Reviewing as {name}</p>
-        <ReviewActions key={incident.id} incident={incident} access={access} submit={updated => {
+      {incident.status === 'pending' && (review ? <>
+        <p>Reviewing as {review.name}</p>
+        <ReviewActions key={incident.id} incident={incident} access={review.token} submit={updated => {
           setSelected(updated)
           setRows(current => current.filter(item => item.id !== updated.id))
         }} />
-      </> : <AccessForm label="Review access token" unlock={async value => {
-        setName(await reviewer(value)); setAccess(value)
-      }} />)}
+      </> : <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
+        unlock={unlockReview} />)}
     </section>}
   </aside>
 }
@@ -269,19 +264,33 @@ export function PlateSearch({ token, open }: { token: string; open: (id: number)
   </>
 }
 
-export function Watchlist() {
-  const [access, setAccess] = useState('')
+export function Watchlist({ access, unlockReview, lockReview }: {
+  access: string; unlockReview: (token: string) => Promise<void>; lockReview: () => void
+}) {
   const [rows, setRows] = useState<Flag[]>([])
   const [next, setNext] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function load(token: string, before?: number) {
-    const reply = await request(before ? `watchlist?before=${before}` : 'watchlist', token)
+  async function load(token: string, before?: number, signal?: AbortSignal) {
+    const reply = await request(before ? `watchlist?before=${before}` : 'watchlist', token, signal)
     const page: Page<Flag> = await reply.json()
+    if (signal?.aborted) return
     setRows(current => before ? [...current, ...page.items] : page.items)
     setNext(page.next_before)
   }
+  useEffect(() => {
+    if (!access) return
+    const controller = new AbortController()
+    setBusy(true)
+    void load(access, undefined, controller.signal).catch(err => {
+      if (!controller.signal.aborted) setError((err as Error).message)
+    }).finally(() => {
+      if (!controller.signal.aborted) setBusy(false)
+    })
+    return () => controller.abort()
+  }, [access])
+
   async function act(action: () => Promise<void>) {
     setBusy(true); setError('')
     try { await action() }
@@ -306,9 +315,10 @@ export function Watchlist() {
 
   return <>
     <div className="page-heading"><h1>Watchlist</h1>{access && <button disabled={busy} onClick={() => {
-      setAccess(''); setRows([]); setError('')
-    }}>Lock watchlist</button>}</div>
-    {!access ? <AccessForm label="Review access token" unlock={async value => { await load(value); setAccess(value) }} /> : <>
+      lockReview(); setRows([]); setNext(null); setError('')
+    }}>Lock review access</button>}</div>
+    {!access ? <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
+      unlock={unlockReview} /> : <>
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="settings-grid camera-settings-grid">
         <form className="panel control-form" onSubmit={event => void add(event)}>
@@ -332,7 +342,7 @@ export function Watchlist() {
                 const updated: Flag = await reply.json()
                 setRows(current => current.map(entry => entry.id === updated.id ? updated : entry))
               })}>Retire flag</button>}
-          </li>)}</ul> : <p className="empty">The watchlist is empty.</p>}
+          </li>)}</ul> : <p className="empty">{busy ? 'Loading watchlist…' : 'The watchlist is empty.'}</p>}
           {next !== null && <button className="more" disabled={busy} onClick={() => void act(() => load(access, next))}>Load older entries</button>}
         </section>
       </div>

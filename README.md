@@ -37,6 +37,10 @@ The launcher opens windows for the API, dashboard, and camera worker. Wait for *
 
 Open the [dashboard](http://127.0.0.1:5173/). To play a recording, put it in `data/clips/`, choose **Settings → Add camera → Local video replay**, save the camera, then start it in Settings. Open **Operations** to watch the replay.
 
+To rename a registered camera or assign it to another location, unlock **Settings** and choose **Edit camera** on its card. Use **Add location** first if the location is missing. Saved sightings keep their recorded camera and location.
+
+The browser remembers unlocked roles while you switch pages. Operations and Watchlist share review access. Use **Lock workspace** to clear every token, or lock an individual role from its page.
+
 ## Verify
 
 ```powershell

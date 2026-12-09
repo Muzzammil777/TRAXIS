@@ -194,7 +194,7 @@ def test_workflow(client, engine, provider, mock, browser):
     flow.verify(closed, "closed@example.com")
     closed_sighting = flow.sighting("M4CLOSED")
     flow.decision(flow.incidents(closed_sighting)[0]["id"], notify=True).raise_for_status()
-    unlock_cases(page)
+    page.get_by_role("button", name="Cases", exact=True).click()
     select_case(page, closed)
     page.get_by_role("button", name="Record recovery and close case").click()
     recovery = page.get_by_role("region", name="Verified recovery")

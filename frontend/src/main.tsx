@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { labels, request as get, sightingTime } from './api'
@@ -7,6 +7,7 @@ import { Operations, Settings, useCameras } from './operations'
 import { Cases } from './cases'
 import { confidence, EvidenceImage } from './evidence'
 import { Incidents, PlateSearch, Watchlist, reviewText } from './reviews'
+import type { ReviewAccess } from './reviews'
 import { Traffic } from './traffic'
 import './style.css'
 
@@ -29,6 +30,11 @@ function App() {
   const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Settings'] as const
   const [tab, setTab] = useState<typeof tabs[number]>('Operations')
   const [token, setToken] = useState('')
+  const [admin, setAdmin] = useState('')
+  const [caseAccess, setCaseAccess] = useState('')
+  const [review, setReview] = useState<ReviewAccess | null>(null)
+  const session = useRef(0)
+  const currentSession = session.current
   const [rows, setRows] = useState<Sighting[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -44,11 +50,21 @@ function App() {
     setError('')
     try {
       const response = await get(`sightings/${id}`, token)
-      setDetail(await response.json())
+      const sighting: Sighting = await response.json()
+      if (session.current !== currentSession) return
+      setDetail(sighting)
       setSelected(id)
       setEvidenceFromTraffic(fromTraffic)
       setTab('Sightings')
-    } catch (err) { setError((err as Error).message) }
+    } catch (err) {
+      if (session.current === currentSession) setError((err as Error).message)
+    }
+  }
+
+  async function unlockReview(access: string) {
+    const response = await get('review/access', access)
+    const result: { reviewer: string } = await response.json()
+    if (session.current === currentSession) setReview({ token: access, name: result.reviewer })
   }
 
   async function load(accessToken: string, before?: number) {
@@ -75,7 +91,11 @@ function App() {
   }
 
   function lock() {
+    session.current += 1
     setToken('')
+    setAdmin('')
+    setCaseAccess('')
+    setReview(null)
     setRows([])
     setSelected(null)
     setMore(false)
@@ -87,7 +107,7 @@ function App() {
   }
 
   return (
-    <>
+    <div className={token ? 'app-shell workspace-open' : 'app-shell'}>
       <header className="masthead">
         <div className="identity"><strong>TRAXIS</strong></div>
         {token && <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
@@ -96,29 +116,33 @@ function App() {
             if (item === 'Traffic') setTrafficOpened(true)
             setTab(item)
           }}>{item}</button>)}</nav>}
-        {token && <button onClick={lock} disabled={busy}>Lock evidence</button>}
+        {token && <button className="workspace-lock" onClick={lock} disabled={busy}>Lock workspace</button>}
       </header>
-      <main>
-        {(!token || tab === 'Sightings') && <div className="page-heading">
+      <main className={token ? undefined : 'workspace-sign-in'}>
+        {token && tab === 'Sightings' && <div className="page-heading">
           <h1>Recorded sightings</h1>
           {token && evidenceFromTraffic && <button onClick={() => setTab('Traffic')}>Back to Traffic</button>}
           {token && <button onClick={() => void load(token)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</button>}
         </div>}
-        {error && <p className="notice" role="alert">{error}</p>}
+        {token && error && <p className="notice" role="alert">{error}</p>}
         {token && (tab === 'Operations' || tab === 'Settings') && cameraState.error &&
           <p className="notice" role="status">{cameraState.error}</p>}
         {!token ? (
           <form className="panel unlock" onSubmit={unlock}>
-            <h2>Unlock evidence</h2>
+            <h1>Unlock TRAXIS</h1>
+            <p>Use your evidence token to monitor cameras and view sightings.</p>
             <label htmlFor="token">Evidence access token</label>
             <input id="token" name="token" type="password" required autoComplete="off" />
+            {error && <p className="notice" role="alert">{error}</p>}
             <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock evidence'}</button>
           </form>
         ) : tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} open={id => void openSighting(id)}
-          incidents={<Incidents token={token} />} />
-          : tab === 'Settings' ? <Settings token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')} />
-          : tab === 'Cases' ? <Cases viewToken={token} openSighting={id => void openSighting(id)} />
-          : tab === 'Watchlist' ? <Watchlist />
+          incidents={<Incidents token={token} review={review} unlockReview={unlockReview} />} />
+          : tab === 'Settings' ? <Settings token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')}
+            admin={admin} setAdmin={value => { if (session.current === currentSession) setAdmin(value) }} />
+          : tab === 'Cases' ? <Cases viewToken={token} openSighting={id => void openSighting(id)}
+            token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />
+          : tab === 'Watchlist' ? <Watchlist access={review?.token ?? ''} unlockReview={unlockReview} lockReview={() => setReview(null)} />
           : tab === 'Traffic' ? null
           : tab === 'Plate search' ? <PlateSearch token={token} open={id => void openSighting(id)} /> : (
           <div className="workspace">
@@ -185,7 +209,7 @@ function App() {
           <Traffic token={token} open={id => void openSighting(id, true)} />
         </div>}
       </main>
-    </>
+    </div>
   )
 }
 

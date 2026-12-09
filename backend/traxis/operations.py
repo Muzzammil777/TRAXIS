@@ -2,7 +2,7 @@ import re
 from time import monotonic
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 from sqlalchemy import func, select, update
@@ -49,9 +49,18 @@ class LocationInput(FormModel):
         return self
 
 
-class CameraInput(FormModel):
+class CameraDetails(FormModel):
     name: Name
-    location_id: int = Field(gt=0)
+    location_id: int = Field(gt=0, le=2**63 - 1)
+
+    @model_validator(mode="after")
+    def camera_name(self):
+        if any(ord(character) < 32 for character in self.name):
+            raise ValueError("Use a camera name without control characters.")
+        return self
+
+
+class CameraInput(CameraDetails):
     source_type: SourceType
     source_ref: Reference
     sample_hz: float = Field(default=1, ge=0.2, le=5, allow_inf_nan=False)
@@ -60,8 +69,6 @@ class CameraInput(FormModel):
 
     @model_validator(mode="after")
     def source_reference(self):
-        if any(ord(character) < 32 for character in self.name):
-            raise ValueError("Use a camera name without control characters.")
         ref = self.source_ref
         if self.source_type == "mjpeg":
             self.source_ref = live_reference(ref)
@@ -218,6 +225,21 @@ def camera_settings(request: Request):
     with Session(request.app.state.engine) as session:
         return private_json([camera_data(camera, location, agent=True)
                              for camera, location in session.execute(cameras_query())])
+
+
+@router.post("/cameras/{camera_id}/details", dependencies=[Depends(can_admin)])
+def update_camera_details(camera_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
+                          body: CameraDetails, request: Request):
+    with Session(request.app.state.engine) as session, session.begin():
+        location = session.get(Location, body.location_id)
+        if location is None:
+            raise HTTPException(404, "Location not found.")
+        # Metadata changes can be applied without restarting the reader.
+        camera = session.scalar(update(Camera).where(Camera.id == camera_id, Camera.deleted_at.is_(None))
+                                .values(**body.model_dump()).returning(Camera))
+        if camera is None:
+            raise HTTPException(404, "Camera not found.")
+        return private_json(camera_data(camera, location.name))
 
 
 @router.post("/cameras/{camera_id}/mode", dependencies=[Depends(can_admin)])
