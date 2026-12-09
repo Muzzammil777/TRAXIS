@@ -92,8 +92,68 @@ button:disabled { opacity: .65; cursor: wait; }
 }
 .identity strong { font-size: 1.35rem; font-weight: 800; letter-spacing: .11em; }
 main { width: 100%; min-width: 0; max-width: 1540px; margin: 0 auto; padding: 1.6rem clamp(1rem, 2.2vw, 2.1rem) 3rem; }
-.workspace-sign-in { display: grid; place-items: center; min-height: calc(100vh - 64px); }
-.workspace-sign-in .unlock { width: min(100%, 28rem); padding: clamp(1.25rem, 4vw, 2rem); }
+.workspace-sign-in {
+  display: grid;
+  grid-template-columns: minmax(23rem, .86fr) minmax(0, 1.14fr);
+  min-height: 100vh;
+  min-height: 100svh;
+  max-width: none;
+  padding: 0;
+  background: #0e171f;
+}
+.sign-in-content {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: clamp(1.5rem, 4.5vw, 4rem) clamp(1.25rem, 5.5vw, 6rem);
+}
+.sign-in-content .identity, .sign-in-controls {
+  width: min(100%, 25rem);
+  justify-self: center;
+}
+.sign-in-content .identity { justify-content: flex-start; color: var(--teal); }
+.sign-in-controls { align-self: center; padding-block: clamp(2.75rem, 7vh, 5rem); }
+.sign-in-form, .sign-in-field { display: grid; }
+.sign-in-form { gap: 1.15rem; }
+.sign-in-heading { margin-bottom: .5rem; }
+.sign-in-heading h1 { font-size: clamp(2rem, 3.4vw, 2.85rem); line-height: 1.1; }
+.sign-in-heading p { color: var(--muted); margin-top: .7rem; line-height: 1.55; }
+.sign-in-field { gap: .5rem; }
+.sign-in-field label { font-size: .9rem; font-weight: 600; }
+.sign-in-secret {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: #101c25;
+  border: 1px solid #4b6270;
+  border-radius: 7px;
+}
+.sign-in-secret input { width: 100%; min-width: 0; border: 0; background: transparent; color: inherit; padding: .8rem; border-radius: 6px; }
+.sign-in-secret button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  margin: .2rem;
+  padding: .55rem .65rem;
+  font-size: .83rem;
+  font-weight: 600;
+}
+.sign-in-secret button:hover:not(:disabled) { background: #23333e; color: #edf4f9; }
+.sign-in-error { color: var(--amber); line-height: 1.5; overflow-wrap: anywhere; }
+.sign-in-submit { width: 100%; min-height: 46px; border-radius: 7px; }
+.sign-in-report { border-top: 1px solid var(--line); margin-top: 1.75rem; padding-top: 1.15rem; }
+.sign-in-report a { color: var(--teal); text-underline-offset: .22em; font-size: .9rem; }
+.sign-in-visual {
+  margin: 1rem 1rem 1rem 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background-color: #182a35;
+  background-image: linear-gradient(180deg, #0e171f0d, #0e171f40), url('./assets/sign-in-campus.webp');
+  background-position: center;
+  background-size: cover;
+}
+@media (max-width: 700px) {
+  .workspace-sign-in { grid-template-columns: minmax(0, 1fr); }
+  .sign-in-visual { display: none; background-image: none; }
+}
 .page-heading { margin-bottom: 1.15rem; }
 h1 { font-size: clamp(1.4rem, 3vw, 2.15rem); letter-spacing: -.025em; }
 h2 { font-size: 1.08rem; overflow-wrap: anywhere; }
@@ -108,7 +168,9 @@ h2 { font-size: 1.08rem; overflow-wrap: anywhere; }
 .image-stage p, .image-stage div { padding: 1rem; }
 .image-stage.vehicle { aspect-ratio: 16 / 9; overflow: hidden; }
 .image-stage.plate { height: clamp(110px, 15vw, 175px); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
-.capture-time { padding: .7rem 1rem; color: var(--muted); border-top: 1px solid var(--line); }
+.capture-time { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: baseline;
+  padding: .7rem 1rem; color: var(--muted); border-top: 1px solid var(--line); }
+.capture-time strong { color: #edf4f9; font-size: .9rem; }
 code { font: inherit; font-variant-numeric: tabular-nums; }
 .capture-time code { margin-left: .5rem; color: #edf3f5; }
 .details { grid-column: 2; grid-row: 1 / span 2; }
@@ -123,6 +185,16 @@ dl > .ocr { display: block; padding-top: 0; }
 .ocr dd { font-size: 1.6rem; font-weight: 700; margin-top: .18rem; text-align: left; white-space: pre-wrap; }
 .list { grid-column: 1; }
 .list ul { list-style: none; margin: 0; padding: .35rem; }
+@media (min-width: 1260px) {
+  .evidence-workspace { grid-template-columns: minmax(12.5rem, .85fr) minmax(0, 2fr) minmax(14rem, 1fr); }
+  .evidence-workspace .evidence-list { grid-column: 1; grid-row: 1; max-height: 70vh; overflow: auto; }
+  .evidence-workspace .vehicle-panel { grid-column: 2; grid-row: 1; }
+  .evidence-workspace .details { grid-column: 3; grid-row: 1; }
+  .evidence-list .panel-heading { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+  .evidence-list .sighting { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .3rem .65rem; }
+  .evidence-list .sighting > code { grid-column: 1 / -1; grid-row: 2; }
+  .evidence-list .sighting > span:last-child { grid-column: 2; grid-row: 1; overflow-wrap: anywhere; }
+}
 .clip-gap { border-block: 1px solid var(--line); padding: .35rem .85rem; color: var(--muted); font-size: .8rem; }
 .sighting { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, .85fr); gap: .7rem; align-items: center; border-color: transparent; background: transparent; text-align: left; }
 .sighting span { overflow-wrap: anywhere; }
@@ -180,6 +252,9 @@ dl > .ocr { display: block; padding-top: 0; }
 .camera-preview { background: #10181b; }
 .camera-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: .45rem; padding: .75rem 1rem; color: var(--muted); font-size: .86rem; }
 .camera-stats code { margin-left: .3rem; color: #edf3f5; }
+.camera-stage { position: relative; }
+.camera-focus { position: absolute; bottom: .55rem; right: .55rem; padding: .4rem .55rem; font-size: .78rem;
+  white-space: nowrap; background: #101a22ed; border-color: #66828e; }
 .recent { margin-top: 1rem; }
 .recent-grid { padding: .7rem; }
 .recent-camera h3, .recent-camera p { margin: .4rem; }
@@ -225,23 +300,47 @@ a { color: var(--teal); }
 .camera-delete-confirm { margin-top: .65rem; border-color: #925d56; }
 .camera-delete-confirm h3, .camera-delete-confirm p { margin: 0; }
 .location-filter { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
-.sighting-location { margin-left: .8rem; }
+.sighting-location { overflow-wrap: anywhere; }
 .connection-fields { display: grid; grid-template-columns: minmax(4.5rem, 1fr) minmax(0, 2fr); gap: .55rem; border: 1px solid var(--line); border-radius: 5px; margin: 0; min-width: 0; }
 .camera-settings-grid { align-items: start; }
 .camera-actions .recording-time { width: auto; max-width: 100%; }
+.monitor-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
+  padding: .6rem .8rem; margin-bottom: .75rem; background: #16232d; }
+.monitor-summary, .monitor-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
+.monitor-summary { color: var(--muted); font-size: .88rem; }
+.monitor-summary strong { color: #edf4f9; }
+.monitor-summary span { white-space: nowrap; }
+.monitor-running { color: var(--teal); }
+.monitor-offline { color: var(--amber); }
+.monitor-controls { min-width: 0; }
+.monitor-controls label { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center;
+  min-width: 0; color: var(--muted); font-size: .8rem; }
+.monitor-controls select { max-width: 12rem; padding: .4rem .5rem; }
 .operations-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem); gap: 1rem; align-items: start; }
 .operations-layout > div { min-width: 0; }
 .operations-layout .camera-wall { gap: .8rem; }
-.operations-layout .camera-preview { height: clamp(145px, 22vh, 255px); aspect-ratio: auto; }
-.operations-layout .camera-stats { padding: .55rem .75rem; gap: .35rem .65rem; }
+.operations-layout .camera-preview { height: clamp(140px, 21vh, 245px); aspect-ratio: auto; }
+.operations-layout .camera-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: .45rem .65rem; gap: .3rem .5rem;
+  border-top: 1px solid var(--line); font-size: .78rem; }
+.operations-layout .camera-stats code { display: block; margin: .15rem 0 0; }
 .operations-layout .panel-heading { min-height: 48px; padding: .55rem .75rem; }
+.operations-layout .camera-panel .panel-heading { gap: .65rem; }
+.operations-layout .camera-panel .panel-heading > :first-child { min-width: 0; }
+.operations-layout .camera-panel .panel-heading :is(h2, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.operations-layout .camera-panel .feed-labels { flex-wrap: nowrap; white-space: nowrap; }
 .operations-layout .feed-status.running { color: var(--teal); }
+.operations-layout .feed-status::before { content: ''; display: inline-block; width: .45rem; height: .45rem;
+  margin-right: .32rem; border-radius: 50%; background: currentColor; vertical-align: .08em; }
+.operations-layout .camera-wall-focused, .recent-grid-focused { grid-template-columns: minmax(0, 1fr); }
+.operations-layout .camera-focused { border-color: #508f87; }
+.operations-layout .camera-focused .camera-preview { height: clamp(205px, 53vh, 560px); }
 .incident-list strong { font-size: 1.08rem; letter-spacing: .02em; }
 .incident-panel { min-width: 0; }
 .incident-list { list-style: none; padding: .45rem; margin: 0; max-height: 15rem; overflow: auto; }
 .incident-list button { width: 100%; display: grid; gap: .2rem; text-align: left; background: transparent; border-color: transparent; overflow-wrap: anywhere; }
 .incident-list button[aria-pressed="true"] { background: #254541; border-color: #539087; }
 .incident-list span { color: var(--muted); font-size: .84rem; }
+.incident-list .incident-list-time { font-size: .77rem; font-variant-numeric: tabular-nums; }
 .incident-body { padding: .8rem; display: grid; gap: .55rem; }
 .incident-body .image-stage { border-radius: 4px; }
 .incident-body .unlock { padding: .65rem; }
@@ -323,4 +422,5 @@ a { color: var(--teal); }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .details { grid-column: auto; grid-row: auto; }
   .camera-wall, .recent-grid, .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .operations-layout .camera-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

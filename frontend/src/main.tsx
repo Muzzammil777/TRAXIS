@@ -30,6 +30,7 @@ function App() {
   const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Settings'] as const
   const [tab, setTab] = useState<typeof tabs[number]>('Operations')
   const [token, setToken] = useState('')
+  const [showToken, setShowToken] = useState(false)
   const [admin, setAdmin] = useState('')
   const [caseAccess, setCaseAccess] = useState('')
   const [review, setReview] = useState<ReviewAccess | null>(null)
@@ -86,8 +87,14 @@ function App() {
 
   function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     const value = String(new FormData(event.currentTarget).get('token')).trim()
-    if (value) void load(value)
+    if (!value) {
+      setError('Enter your evidence access token.')
+      return
+    }
+    setShowToken(false)
+    void load(value)
   }
 
   function lock() {
@@ -106,38 +113,59 @@ function App() {
     setTab('Operations')
   }
 
+  if (!token) {
+    return (
+      <main className="workspace-sign-in">
+        <div className="sign-in-content">
+          <header className="identity"><strong>TRAXIS</strong></header>
+          <div className="sign-in-controls">
+            <form className="sign-in-form" onSubmit={unlock} aria-labelledby="sign-in-title">
+              <div className="sign-in-heading">
+                <h1 id="sign-in-title">Unlock TRAXIS</h1>
+                <p>Enter your evidence access token to open the control room.</p>
+              </div>
+              <div className="sign-in-field">
+                <label htmlFor="token">Evidence access token</label>
+                <div className="sign-in-secret">
+                  <input id="token" name="token" type={showToken ? 'text' : 'password'} required
+                    autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={busy} />
+                  <button type="button" aria-controls="token" disabled={busy}
+                    onClick={() => setShowToken(value => !value)}>{showToken ? 'Hide token' : 'Show token'}</button>
+                </div>
+              </div>
+              {error && <p className="sign-in-error" role="alert">{error}</p>}
+              <button className="primary sign-in-submit" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock evidence'}</button>
+            </form>
+            <div className="sign-in-report"><a href="./report.html">Report a missing vehicle</a></div>
+          </div>
+        </div>
+        <div className="sign-in-visual" aria-hidden="true" />
+      </main>
+    )
+  }
+
   return (
-    <div className={token ? 'app-shell workspace-open' : 'app-shell'}>
+    <div className="app-shell workspace-open">
       <header className="masthead">
         <div className="identity"><strong>TRAXIS</strong></div>
-        {token && <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
+        <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
           <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => {
             setError('')
             if (item === 'Traffic') setTrafficOpened(true)
             setTab(item)
-          }}>{item}</button>)}</nav>}
-        {token && <button className="workspace-lock" onClick={lock} disabled={busy}>Lock workspace</button>}
+          }}>{item}</button>)}</nav>
+        <button className="workspace-lock" onClick={lock} disabled={busy}>Lock workspace</button>
       </header>
-      <main className={token ? undefined : 'workspace-sign-in'}>
-        {token && tab === 'Sightings' && <div className="page-heading">
+      <main>
+        {tab === 'Sightings' && <div className="page-heading">
           <h1>Recorded sightings</h1>
-          {token && evidenceFromTraffic && <button onClick={() => setTab('Traffic')}>Back to Traffic</button>}
-          {token && <button onClick={() => void load(token)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</button>}
+          {evidenceFromTraffic && <button onClick={() => setTab('Traffic')}>Back to Traffic</button>}
+          <button onClick={() => void load(token)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</button>
         </div>}
-        {token && error && <p className="notice" role="alert">{error}</p>}
-        {token && (tab === 'Operations' || tab === 'Settings') && cameraState.error &&
+        {error && <p className="notice" role="alert">{error}</p>}
+        {(tab === 'Operations' || tab === 'Settings') && cameraState.error &&
           <p className="notice" role="status">{cameraState.error}</p>}
-        {!token ? (
-          <form className="panel unlock" onSubmit={unlock}>
-            <h1>Unlock TRAXIS</h1>
-            <p>Use your evidence token to monitor cameras and view sightings.</p>
-            <label htmlFor="token">Evidence access token</label>
-            <input id="token" name="token" type="password" required autoComplete="off" />
-            {error && <p className="notice" role="alert">{error}</p>}
-            <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock evidence'}</button>
-            <a href="./report.html">Report a missing vehicle</a>
-          </form>
-        ) : tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} open={id => void openSighting(id)}
+        {tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} open={id => void openSighting(id)}
           incidents={<Incidents token={token} review={review} unlockReview={unlockReview} />} />
           : tab === 'Settings' ? <Settings token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')}
             admin={admin} setAdmin={value => { if (session.current === currentSession) setAdmin(value) }} />
@@ -146,7 +174,7 @@ function App() {
           : tab === 'Watchlist' ? <Watchlist access={review?.token ?? ''} unlockReview={unlockReview} lockReview={() => setReview(null)} />
           : tab === 'Traffic' ? null
           : tab === 'Plate search' ? <PlateSearch token={token} open={id => void openSighting(id)} /> : (
-          <div className="workspace">
+          <div className="workspace evidence-workspace">
             <section className="panel vehicle-panel" aria-label="Selected vehicle">
               <div className="panel-heading">
                 <h2>{active ? active.camera : 'Vehicle evidence'}</h2>
@@ -154,7 +182,8 @@ function App() {
               </div>
               {active ? <EvidenceImage key={active.id} id={active.id} kind="vehicle" token={token} />
                 : <div className="image-stage vehicle"><p>Process a clip from the laptop, then refresh to view its evidence.</p></div>}
-              {active && <div className="capture-time">{active.observed_at || active.captured_at ? 'Captured' : 'Clip time'} <code>{sightingTime(active)}</code>
+              {active && <div className="capture-time"><strong>Sighting #{active.id}</strong>
+                <span>{active.observed_at || active.captured_at ? 'Captured' : 'Clip time'} <code>{sightingTime(active)}</code></span>
                 {active.location && <span className="sighting-location">{active.location}</span>}</div>}
             </section>
             {active && (
@@ -177,7 +206,7 @@ function App() {
                 </div>
               </aside>
             )}
-            <section className="panel list" aria-label="Sighting list">
+            <section className="panel list evidence-list" aria-label="Sighting list">
               <div className="panel-heading"><h2>Sightings</h2><span>{rows.length} loaded</span></div>
               {rows.length > 0 ? (
                 groupSightings(rows).map((clip, index) => (
@@ -206,7 +235,7 @@ function App() {
             </section>
           </div>
         )}
-        {token && trafficOpened && <div hidden={tab !== 'Traffic'}>
+        {trafficOpened && <div hidden={tab !== 'Traffic'}>
           <Traffic token={token} open={id => void openSighting(id, true)} />
         </div>}
       </main>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { labels, localDateTime, request, sightingTime } from './api'
 import type { Sighting } from './api'
@@ -117,17 +117,23 @@ function Preview({ camera, token }: { camera: Camera; token: string }) {
   </div>
 }
 
-function CameraTile({ camera, token }: { camera: Camera; token: string }) {
+function CameraTile({ camera, token, focus, focused = false }: {
+  camera: Camera; token: string; focus?: () => void; focused?: boolean
+}) {
   const status = camera.status ?? 'waiting'
-  return <section className="panel camera-panel" aria-label={camera.name}>
+  return <section className={focused ? 'panel camera-panel camera-focused' : 'panel camera-panel'} aria-label={camera.name}>
     <div className="panel-heading">
-      <div><h2>{camera.name}</h2><small>{camera.location} · Camera #{camera.id}</small></div>
+      <div><h2 title={camera.name}>{camera.name}</h2><small title={camera.location}>{camera.location} · Camera #{camera.id}</small></div>
       <div className="feed-labels">
         <span className="replay">{camera.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</span>
         {states[status] && <span className={`feed-status ${status}`}>{states[status]}</span>}
       </div>
     </div>
-    <Preview camera={camera} token={token} key={camera.revision} />
+    <div className="camera-stage">
+      <Preview camera={camera} token={token} key={camera.revision} />
+      {focus && <button type="button" className="camera-focus" aria-label={focused ? 'Back to camera grid' : `Focus ${camera.name}`}
+        onClick={focus}>{focused ? 'Back to grid' : 'Focus'}</button>}
+    </div>
     <div className="camera-stats">
       <span>Last frame <code>{camera.frame_at ? new Date(camera.frame_at).toLocaleTimeString() : '—'}</code></span>
       <span>Frame age <code>{camera.frame_age_ms != null ? `${(camera.frame_age_ms / 1000).toFixed(1)} s` : '—'}</code></span>
@@ -176,6 +182,8 @@ export function Operations({ token, cameras, open, incidents }: {
   token: string; cameras: Camera[]; open: (id: number) => void; incidents: ReactNode
 }) {
   const [location, setLocation] = useState('')
+  const [source, setSource] = useState('')
+  const [focusedId, setFocusedId] = useState<number | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   useEffect(() => {
     const controller = new AbortController()
@@ -183,22 +191,59 @@ export function Operations({ token, cameras, open, incidents }: {
       .then(response => response.json()).then(setLocations).catch(() => {})
     return () => controller.abort()
   }, [token, cameras.length])
-  const visible = cameras.filter(camera => !location || String(camera.location_id) === location)
+  const visible = cameras.filter(camera =>
+    (!location || String(camera.location_id) === location) && (!source || camera.source_type === source))
+  const focused = visible.find(camera => camera.id === focusedId)
+  const shown = focused ? [focused] : visible
+  const running = shown.filter(camera => camera.status === 'running').length
+  const offline = shown.filter(camera => camera.status === 'stale' || camera.status === 'unavailable').length
+  const cameraView = useRef<HTMLSelectElement>(null)
+
+  function changeView(id: number | null) {
+    setFocusedId(id)
+    cameraView.current?.focus({ preventScroll: true })
+  }
+
   return <>
-    <div className="page-heading"><h1>Operations</h1>
-      <label className="location-filter">Locations <select value={location} onChange={e => setLocation(e.target.value)}>
-        <option value="">All locations</option>
-        {locations.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
-      </select></label>
-    </div>
-    <div className="operations-layout"><div>{visible.length ? <>
-      <div className="camera-wall">{visible.map(camera => <CameraTile key={camera.id} {...{ camera, token }} />)}</div>
+    <div className="page-heading"><h1>Operations</h1></div>
+    <section className="panel monitor-bar" aria-label="Camera wall controls">
+      <p className="monitor-summary"><strong>{shown.length} {shown.length === 1 ? 'camera' : 'cameras'}</strong>
+        {shown.length > 0 && <><span className="monitor-running">{running} running</span>
+          {offline > 0 && <span className="monitor-offline">{offline} stale or unavailable</span>}</>}
+      </p>
+      <div className="monitor-controls">
+        <label className="location-filter">Locations <select value={location} onChange={event => {
+          setLocation(event.target.value)
+          setFocusedId(null)
+        }}>
+          <option value="">All locations</option>
+          {locations.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
+        </select></label>
+        <label>Camera source <select value={source} onChange={event => {
+          setSource(event.target.value)
+          setFocusedId(null)
+        }}>
+          <option value="">Live and replay</option><option value="mjpeg">Live only</option>
+          <option value="replay">Replay only</option>
+        </select></label>
+        <label>Camera view <select ref={cameraView} value={focused?.id ?? ''} onChange={event =>
+          setFocusedId(event.target.value ? Number(event.target.value) : null)}>
+          <option value="">Camera grid</option>
+          {visible.map(camera => <option key={camera.id} value={camera.id}>{camera.name} · #{camera.id}</option>)}
+        </select></label>
+      </div>
+    </section>
+    <div className="operations-layout"><div>{shown.length ? <>
+      <div className={focused ? 'camera-wall camera-wall-focused' : 'camera-wall'}>{shown.map(camera =>
+        <CameraTile key={camera.id} camera={camera} token={token} focused={camera.id === focused?.id}
+          focus={() => changeView(focused ? null : camera.id)} />)}</div>
       <section className="panel recent">
         <div className="panel-heading"><h2>Recent sightings</h2></div>
-        <div className="recent-grid">{visible.map(camera =>
+        <div className={focused ? 'recent-grid recent-grid-focused' : 'recent-grid'}>{shown.map(camera =>
           <RecentSightings key={camera.id} {...{ camera, token, open }} />)}</div>
       </section>
-    </> : <p className="panel empty">Register a camera in Settings to see its preview here.</p>}</div>
+    </> : <p className="panel empty">{cameras.length ? 'No cameras match these filters.'
+      : 'Register a camera in Settings to see its preview here.'}</p>}</div>
       {incidents}
     </div>
   </>

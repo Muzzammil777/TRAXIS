@@ -37,6 +37,8 @@ The launcher opens windows for the API, dashboard, and camera worker. Wait for *
 
 Open the [dashboard](http://127.0.0.1:5173/). To play a recording, put it in `data/clips/`, choose **Settings → Add camera → Local video replay**, save the camera, then start it in Settings. Open **Operations** to watch the replay.
 
+In **Operations**, filter the camera wall by location or source. Use **Focus** on any tile to enlarge its feed and show its recent sightings, then **Back to grid** to return to the wall. The incident queue stays available in both views.
+
 To rename a registered camera or assign it to another location, unlock **Settings** and choose **Edit camera** on its card. Use **Add location** first if the location is missing. Saved sightings keep their recorded camera and location.
 
 Use **Settings → Find location on map** to search for a place, choose a result, and click the map to position the pin. Save the location, then assign cameras to it.

@@ -168,6 +168,7 @@ export function Incidents({ token, review, unlockReview }: {
       }}>
         <strong>{item.sighting.normalized_plate ?? item.sighting.raw_ocr}</strong>
         <span>{item.sighting.camera} · {categories[item.category]}</span>
+        <span className="incident-list-time">{item.sighting.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(item.sighting)}</span>
       </button></li>)}</ul> : filter !== 'pending' && <p className="empty">No {filter} incidents.</p>}
     {next !== null && <button className="more" disabled={loadingOlder} onClick={async () => {
       setLoadingOlder(true)
