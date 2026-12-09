@@ -95,8 +95,7 @@ export function CaseEmail({ record, access, viewToken, open, onChange, report }:
 
   return <>
     {error && <p className="notice" role="alert">{error}</p>}
-    <Timeline entries={record.timeline} open={open} token={viewToken} actions={notifyAction} />
-    {report}
+    <Timeline entries={record.timeline} open={open} token={viewToken} actions={notifyAction} details={report} />
     <section className="case-email-section" aria-label="Owner email">
       <h3>Owner email</h3>
       {record.email_verified_at

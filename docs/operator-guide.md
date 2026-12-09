@@ -67,7 +67,7 @@ npm.cmd --prefix frontend run dev -- --host 127.0.0.1
 
 Open [TRAXIS Evidence](http://127.0.0.1:5173/) and enter the value of `TRAXIS_VIEW_TOKEN`.
 
-After setup and migration, double-click `start.bat` or run `.\start.bat` from the repository root in PowerShell to start the API and frontend. Follow the steps below to run the camera worker and play a clip from a registered camera.
+After setup and migration, double-click `start.bat` or run `.\start.bat` from the repository root in PowerShell to start the API, frontend, and camera worker. The worker waits for the API before loading the laptop models.
 
 ### Run the two-camera demo
 
@@ -79,7 +79,7 @@ From the repository root, update the laptop environment, apply the additive migr
 .\start.bat
 ```
 
-Once the API is ready, run the laptop worker in another PowerShell terminal from the repository root:
+Wait for **Camera worker ready** in the worker window. If you started the API manually, run the worker from the repository root:
 
 ```powershell
 .\.venv-models\Scripts\python.exe laptop/camera_worker.py --api http://127.0.0.1:8000
@@ -241,11 +241,7 @@ npm.cmd --prefix frontend ci
 .\start.bat
 ```
 
-Once the API is ready, start the normal laptop worker if the demo uses camera input:
-
-```powershell
-.\.venv-models\Scripts\python.exe laptop/camera_worker.py --api http://127.0.0.1:8000
-```
+For camera input, wait for **Camera worker ready** in the worker window.
 
 ### Manual demo with a team-controlled inbox
 
@@ -323,11 +319,7 @@ npm.cmd --prefix frontend ci
 .\start.bat
 ```
 
-In a second PowerShell window in the repository root:
-
-```powershell
-.\.venv-models\Scripts\python.exe laptop/camera_worker.py --api http://127.0.0.1:8000
-```
+Wait for **Camera worker ready** in the worker window before starting a camera.
 
 Open the dashboard in the browser with `Start-Process 'http://127.0.0.1:5173'`. Use the configured evidence, admin, case and review tokens on the corresponding screens.
 
@@ -371,7 +363,7 @@ The second check expects these recordings under `data/clips/` and plays them thr
 | C | `cam-c-near-match.mp4` | 9 February 2026, 10:08:00 IST |
 | D | `cam-d-unreadable.mp4` | 9 February 2026, 10:12:00 IST |
 
-To repeat in the browser, start `.\start.bat` and the laptop worker. In **Settings**, verify A–D point to the listed filenames, save the recording start times for new replay observations, then start each tile and open **Operations**. The isolated script registers fresh camera IDs so previously ingested passages cannot mask the result. Open **Traffic**, select **Replay only**, and filter to 9 February 2026 from 10:00:00 to 10:13:00 IST. Open each camera bar to inspect the actual reads. To check the case timeline manually, confirm B and then A only if their evidence supports the same fictional case. Use the fixture for the exact four-passage and interval assertions.
+To repeat in the browser, run `.\start.bat` and wait for **Camera worker ready**. In **Settings**, verify A–D point to the listed filenames, save the recording start times for new replay observations, then start each tile and open **Operations**. The isolated script registers fresh camera IDs so previously ingested passages cannot mask the result. Open **Traffic**, select **Replay only**, and filter to 9 February 2026 from 10:00:00 to 10:13:00 IST. Open each camera bar to inspect the actual reads. To check the case timeline manually, confirm B and then A only if their evidence supports the same fictional case. Use the fixture for the exact four-passage and interval assertions.
 
 On the Windows i7-8665U laptop, Edge rendered the actual A–D previews and incident queue at 1366×768. The four-feed OCR run stored one passage each for A, B, and C. A and B were uncertain, C was readable, and D returned a preview with zero stored passages. The observed totals were 3 passages, 1 distinct readable plate, 0 unreadable passages, and 2 uncertain reads. The deterministic fixture verifies the counting and case workflow independently of model accuracy.
 

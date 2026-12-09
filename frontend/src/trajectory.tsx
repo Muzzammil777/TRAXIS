@@ -24,8 +24,8 @@ function elapsed(seconds: number) {
   return minutes > 0 ? `${minutes} min ${remaining} sec` : `${remaining} sec`
 }
 
-export function Timeline({ entries, open, token, actions }: {
-  entries: Observation[]; open: (id: number) => void; token: string; actions?: (row: Observation) => ReactNode
+export function Timeline({ entries, open, token, actions, details }: {
+  entries: Observation[]; open: (id: number) => void; token: string; actions?: (row: Observation) => ReactNode; details: ReactNode
 }) {
   const [selection, setSelection] = useState<MapSelection | null>(null)
   const timeline = useRef<HTMLOListElement>(null)
@@ -44,9 +44,14 @@ export function Timeline({ entries, open, token, actions }: {
   }, [selected?.id])
   return <section className="case-timeline" aria-label="Confirmed camera sightings">
     <h3>Confirmed camera sightings</h3>
-    {entries.length === 0 ? <p className="empty-timeline">No confirmed observations to map. Confirm a matching incident in Operations.</p> : <>
+    {entries.length === 0 ? <>
+      <p className="empty-timeline">No confirmed observations to map. Confirm a matching incident in Operations.</p>
+      {details}
+    </> : <>
       <p>The road taken between cameras is unknown. Network checks allow skipped cameras and gaps in coverage.</p>
       <div className="trajectory-panels">
+      <div className="trajectory-context">
+      <div className="trajectory-observations">
       <section className="trajectory-panel">
         <h4>Camera map</h4>
         <Suspense fallback={<p role="status">Loading the map…</p>}>
@@ -69,6 +74,9 @@ export function Timeline({ entries, open, token, actions }: {
         </button>
       </li>)}</ol>
       </section>
+      </div>
+      {details}
+      </div>
       {selected && <section className="trajectory-panel case-sighting-evidence" aria-label="Selected sighting evidence">
         <h4>Sighting #{selected.id} · {selected.camera}</h4>
         <p className="selection-caption">{captureTime(selected)} · {selected.captured_at ? 'LIVE' : 'REPLAY'}</p>

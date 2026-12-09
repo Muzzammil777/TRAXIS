@@ -225,8 +225,12 @@ dl > .ocr { display: block; padding-top: 0; }
 .case-summary { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; margin-top: 0; }
 .case-summary > div { display: grid; flex: 1 1 9rem; gap: .3rem; padding-block: .25rem; }
 .case-summary dd { text-align: left; font-weight: 650; }
-.trajectory-panels { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .85fr) minmax(0, 1fr);
+.trajectory-panels { display: grid; grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr);
   align-items: start; gap: .65rem; margin-top: .75rem; }
+.trajectory-context { display: grid; min-width: 0; gap: .65rem; }
+.trajectory-observations { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .85fr);
+  align-items: start; gap: .65rem; }
+.case-timeline > .case-summary { margin-top: .65rem; }
 .trajectory-panel { min-width: 0; background: var(--stage); border: 1px solid var(--line);
   border-radius: 6px; padding: .7rem; overflow-wrap: anywhere; }
 .trajectory-panel h4 { margin: 0; font-size: 1rem; }
@@ -239,10 +243,10 @@ dl > .ocr { display: block; padding-top: 0; }
 .trajectory-panel dl { margin-top: 0; }
 .empty-timeline { padding: .65rem; background: var(--stage); border: 1px solid var(--line); border-radius: 6px; }
 @media (max-width: 1120px) {
-  .trajectory-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trajectory-panels { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 800px) {
-  .cases-layout, .trajectory-panels { grid-template-columns: minmax(0, 1fr); }
+  .cases-layout, .trajectory-observations { grid-template-columns: minmax(0, 1fr); }
 }
 .case-email-section { display: grid; gap: .55rem; border-top: 1px solid var(--line); padding-top: .8rem; }
 .case-email-section h3 { margin: 0; }

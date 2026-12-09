@@ -11,7 +11,7 @@ import logging
 import os
 from pathlib import Path
 from threading import Event, Lock, Thread
-from time import monotonic
+from time import monotonic, sleep
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -316,7 +316,11 @@ def main():
     load_dotenv(ROOT / "laptop" / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", default=os.getenv("TRAXIS_API_URL", "http://127.0.0.1:8000"))
+    parser.add_argument("--wait-for-api", type=int, default=0, metavar="SECONDS",
+                        help="Wait for a starting API before loading the models")
     args = parser.parse_args()
+    if args.wait_for_api < 0:
+        parser.error("--wait-for-api must be zero or greater.")
     endpoint = urlsplit(args.api)
     local = endpoint.hostname in {"127.0.0.1", "localhost", "::1"}
     if endpoint.scheme != "https" and (endpoint.scheme != "http" or not local):
@@ -327,11 +331,23 @@ def main():
         token = os.getenv("TRAXIS_INGEST_TOKEN", "").strip()
     if not token:
         parser.error("TRAXIS_INGEST_TOKEN")
+    deadline = monotonic() + args.wait_for_api
+    if args.wait_for_api:
+        print("Checking the TRAXIS API before loading camera models.", flush=True)
     with api_client(args.api, token, 8) as client:
-        try:
-            client.get("api/agent/cameras").raise_for_status()
-        except httpx.HTTPError:
-            parser.error("Check the TRAXIS API and TRAXIS_INGEST_TOKEN.")
+        while True:
+            try:
+                client.get("api/agent/cameras").raise_for_status()
+                break
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code < 500:
+                    parser.error("Check the TRAXIS API and TRAXIS_INGEST_TOKEN.")
+            except httpx.RequestError:
+                pass
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                parser.error("The TRAXIS API is unavailable. Check the API window.")
+            sleep(min(1, remaining))
     cv2.setNumThreads(1)
     models = load_models()
     SPOOL.mkdir(parents=True, exist_ok=True)

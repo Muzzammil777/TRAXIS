@@ -29,7 +29,7 @@ Fill in `backend/.env`, create the private evidence bucket, and install the lapt
 .\start.bat
 ```
 
-Start the camera worker from a second PowerShell window in the repository root.
+The launcher opens windows for the API, dashboard, and camera worker. Wait for **Camera worker ready** before starting a camera. To start only the worker when the API is already running, use this command from the repository root.
 
 ```powershell
 .\.venv-models\Scripts\python.exe laptop/camera_worker.py --api http://127.0.0.1:8000
