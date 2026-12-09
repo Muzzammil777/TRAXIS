@@ -4,6 +4,7 @@ import { labels, localDateTime, request, sightingTime } from './api'
 import type { Sighting } from './api'
 import { CameraRegistration } from './cameraRegistration'
 import type { Point } from './locationPicker'
+import { PageHeading } from './pageHeading'
 
 const LocationPicker = lazy(() => import('./locationPicker'))
 
@@ -312,142 +313,153 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
     finally { setBusy(false) }
   }
   return <>
-    <div className="page-heading"><h1>Settings</h1>{admin && <button onClick={() => {
+    <PageHeading title="Settings">{admin && <button onClick={() => {
       setAdmin(''); setError(''); setConfigs([]); setLocations([]); setLinks([]); setDeleteId(null)
       resetLocation()
-    }}>Lock settings</button>}</div>
+    }}>Lock settings</button>}</PageHeading>
     {!admin ? <AccessForm label="Administrator access token" purpose="Unlock camera and location settings for this session." unlock={async role => {
       await request('locations', role)
       setAdmin(role)
     }} /> : <>
       {error && <p className="notice" role="alert">{error}</p>}
-      <div className="settings-grid camera-settings-grid">
-        <form className="panel control-form" onReset={resetLocation} onSubmit={event => {
-          event.preventDefault()
-          const fields = new FormData(event.currentTarget)
-          const latitude = fields.get('latitude')
-          const longitude = fields.get('longitude')
-          void save('locations', { name: fields.get('name'), latitude: latitude ? Number(latitude) : null,
-            longitude: longitude ? Number(longitude) : null }, event.currentTarget)
-        }}>
-          <h2>Add location</h2>
-          <label>Location name<input name="name" value={locationName} onChange={event => setLocationName(event.target.value)}
-            required maxLength={120} /></label>
-          <button type="button" aria-expanded={showMap} onClick={() => setShowMap(value => !value)}>
-            {showMap ? 'Hide location map' : 'Find location on map'}
-          </button>
-          {showMap && <Suspense fallback={<p role="status">Loading the location map…</p>}>
-            <LocationPicker {...coordinates} onPick={pickLocation} />
-          </Suspense>}
-          <fieldset className="connection-fields">
-            <legend>Camera plot coordinates (optional)</legend>
-            <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" value={coordinates.latitude}
-              onChange={event => setCoordinates({ ...coordinates, latitude: event.target.value })} /></label>
-            <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" value={coordinates.longitude}
-              onChange={event => setCoordinates({ ...coordinates, longitude: event.target.value })} /></label>
-          </fieldset>
-          <button className="primary" disabled={busy}>Add location</button>
-        </form>
-        <CameraRegistration token={admin} locations={locations} save={async body => {
-          await request('cameras', admin, undefined, body)
-          if (body.start) showOperations()
-          else await reload(admin)
-        }} />
-        <section className="panel control-form" aria-label="Rename a location">
-          <h2>Rename a location</h2>
-          <form className="control-form" onSubmit={event => {
+      <div className="settings-grid settings-setup">
+        <section className="settings-column" aria-labelledby="settings-locations">
+          <h2 id="settings-locations">Locations</h2>
+          <form className="panel control-form" onReset={resetLocation} onSubmit={event => {
             event.preventDefault()
             const fields = new FormData(event.currentTarget)
-            void save(`locations/${fields.get('id')}/name`, { name: fields.get('new-name') }, event.currentTarget)
+            const latitude = fields.get('latitude')
+            const longitude = fields.get('longitude')
+            void save('locations', { name: fields.get('name'), latitude: latitude ? Number(latitude) : null,
+              longitude: longitude ? Number(longitude) : null }, event.currentTarget)
           }}>
-            <label>Location <select name="id" aria-label="Location" required>
-              {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
-            </select></label>
-            <label>New location name <input name="new-name" required maxLength={120} /></label>
-            <button disabled={busy || !locations.length}>Rename location</button>
+            <h2>Add location</h2>
+            <label>Location name<input name="name" value={locationName} onChange={event => setLocationName(event.target.value)}
+              required maxLength={120} /></label>
+            <button type="button" aria-expanded={showMap} onClick={() => setShowMap(value => !value)}>
+              {showMap ? 'Hide location map' : 'Find location on map'}
+            </button>
+            {showMap && <Suspense fallback={<p role="status">Loading the location map…</p>}>
+              <LocationPicker {...coordinates} onPick={pickLocation} />
+            </Suspense>}
+            <fieldset className="connection-fields">
+              <legend>Camera plot coordinates (optional)</legend>
+              <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" value={coordinates.latitude}
+                onChange={event => setCoordinates({ ...coordinates, latitude: event.target.value })} /></label>
+              <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" value={coordinates.longitude}
+                onChange={event => setCoordinates({ ...coordinates, longitude: event.target.value })} /></label>
+            </fieldset>
+            <button className="primary" disabled={busy}>Add location</button>
           </form>
-          <p>Past sightings keep the location name recorded at capture.</p>
-        </section>
-        <section className="panel control-form" aria-label="Camera connections">
-          <h2>Camera connections</h2>
-          <p>Add a connection in each permitted direction. Cases use these links to check coverage between sightings.</p>
-          <form className="camera-actions" onSubmit={event => {
-            event.preventDefault()
-            const fields = new FormData(event.currentTarget)
-            void save('camera-links', { from_camera_id: Number(fields.get('from')),
-              to_camera_id: Number(fields.get('to')) }, event.currentTarget)
-          }}>
-            <label>From camera <select name="from" required defaultValue="">
-              <option value="" disabled>Choose camera</option>
-              {configs.map(camera => <option key={camera.id} value={camera.id}>{camera.name} (#{camera.id})</option>)}
-            </select></label>
-            <label>To camera <select name="to" required defaultValue="">
-              <option value="" disabled>Choose camera</option>
-              {configs.map(camera => <option key={camera.id} value={camera.id}>{camera.name} (#{camera.id})</option>)}
-            </select></label>
-            <button disabled={busy || configs.length < 2}>Add connection</button>
-          </form>
-          {links.length ? <ul className="camera-links">{links.map(link => <li
-            key={`${link.from_camera_id}-${link.to_camera_id}`}>
-            <span>{link.from_camera} (#{link.from_camera_id}) → {link.to_camera} (#{link.to_camera_id})</span>
-            <button disabled={busy} onClick={() => void save(`camera-links/${link.from_camera_id}/${link.to_camera_id}`)}>
-              Remove</button>
-          </li>)}</ul> : <p>No camera connections configured.</p>}
-        </section>
-      </div>
-      <div className="camera-wall settings-cameras">{configs.map(config => {
-        const live = cameras.find(camera => camera.id === config.id && camera.revision === config.revision)
-        return <div className="camera-control" key={config.id}>
-          <CameraTile camera={live ? { ...live, name: config.name, location: config.location } : config} token={token} />
-          <p>{config.source_ref}</p>
-          <details className="panel camera-details">
-            <summary>Edit camera</summary>
-            <form className="control-form" aria-label="Camera details" onSubmit={event => {
+          <section className="panel control-form" aria-label="Rename a location">
+            <h2>Rename a location</h2>
+            <form className="control-form" onSubmit={event => {
               event.preventDefault()
               const fields = new FormData(event.currentTarget)
-              void save(`cameras/${config.id}/details`, { name: fields.get('name'),
-                location_id: Number(fields.get('location')) })
+              void save(`locations/${fields.get('id')}/name`, { name: fields.get('new-name') }, event.currentTarget)
             }}>
-              <label>Camera name <input name="name" key={config.name} defaultValue={config.name} required maxLength={120} /></label>
-              <label>Location <select name="location" key={config.location_id} defaultValue={config.location_id} required>
+              <label>Location <select name="id" aria-label="Location" required>
                 {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
               </select></label>
-              <button disabled={busy}>Save camera details</button>
+              <label>New location name <input name="new-name" required maxLength={120} /></label>
+              <button disabled={busy || !locations.length}>Rename location</button>
             </form>
-          </details>
-          <form className="camera-actions" onSubmit={event => {
-            event.preventDefault()
-            void save(`cameras/${config.id}/mode`, { mode: config.mode,
-              sample_hz: Number(new FormData(event.currentTarget).get('sample_hz')) })
-          }}>
-            <label>Samples/s <input type="number" name="sample_hz" key={config.sample_hz} defaultValue={config.sample_hz}
-              min=".2" max="5" step=".1" required /></label>
-            <button disabled={busy}>Save rate</button>
-          </form>
-          {config.source_type === 'replay' && <form className="camera-actions" onSubmit={event => {
-            event.preventDefault()
-            const value = new FormData(event.currentTarget).get('recording')
-            void save(`cameras/${config.id}/mode`, { mode: config.mode,
-              recording_started_at: value ? new Date(String(value)).toISOString() : null })
-          }}>
-            <label>Recording start time <input className="recording-time" type="datetime-local" name="recording" step="1"
-              key={config.recording_started_at} defaultValue={localDateTime(config.recording_started_at)} /></label>
-            <button disabled={busy}>Save recording time</button>
-          </form>}
-          <div className="camera-actions">{([['test', 'Test frame'], ['running', 'Start'], ['stopped', 'Stop']] as const).map(([mode, label]) =>
-            <button key={mode} disabled={busy} onClick={() => void save(`cameras/${config.id}/mode`, { mode })}>{label}</button>)}
-            <button className="camera-delete" disabled={busy} onClick={() => setDeleteId(config.id)}>Delete camera</button>
-          </div>
-          {deleteId === config.id && <div className="panel control-form camera-delete-confirm" role="group" aria-label={`Delete ${config.name}`}>
-            <h3>Delete {config.name}?</h3>
-            <p>The feed will stop. Its saved sightings and evidence will remain available.</p>
-            <div className="camera-actions">
-              <button autoFocus disabled={busy} onClick={() => setDeleteId(null)}>Cancel</button>
-              <button className="camera-delete" disabled={busy} onClick={() => void removeCamera(config.id)}>Confirm delete</button>
-            </div>
-          </div>}
-        </div>
-      })}</div>
+            <p>Past sightings keep the location name recorded at capture.</p>
+          </section>
+        </section>
+        <section className="settings-column" aria-labelledby="settings-camera-setup">
+          <h2 id="settings-camera-setup">Camera setup</h2>
+          <CameraRegistration token={admin} locations={locations} save={async body => {
+            await request('cameras', admin, undefined, body)
+            if (body.start) showOperations()
+            else await reload(admin)
+          }} />
+          <section className="panel control-form" aria-label="Camera connections">
+            <h2>Camera connections</h2>
+            <p>Add a connection in each permitted direction. Cases use these links to check coverage between sightings.</p>
+            <form className="camera-actions" onSubmit={event => {
+              event.preventDefault()
+              const fields = new FormData(event.currentTarget)
+              void save('camera-links', { from_camera_id: Number(fields.get('from')),
+                to_camera_id: Number(fields.get('to')) }, event.currentTarget)
+            }}>
+              <label>From camera <select name="from" required defaultValue="">
+                <option value="" disabled>Choose camera</option>
+                {configs.map(camera => <option key={camera.id} value={camera.id}>{camera.name} (#{camera.id})</option>)}
+              </select></label>
+              <label>To camera <select name="to" required defaultValue="">
+                <option value="" disabled>Choose camera</option>
+                {configs.map(camera => <option key={camera.id} value={camera.id}>{camera.name} (#{camera.id})</option>)}
+              </select></label>
+              <button disabled={busy || configs.length < 2}>Add connection</button>
+            </form>
+            {links.length ? <ul className="camera-links">{links.map(link => <li
+              key={`${link.from_camera_id}-${link.to_camera_id}`}>
+              <span>{link.from_camera} (#{link.from_camera_id}) → {link.to_camera} (#{link.to_camera_id})</span>
+              <button disabled={busy} onClick={() => void save(`camera-links/${link.from_camera_id}/${link.to_camera_id}`)}>
+                Remove</button>
+            </li>)}</ul> : <p>No camera connections configured.</p>}
+          </section>
+        </section>
+      </div>
+      <section className="settings-cameras" aria-labelledby="configured-camera-heading">
+        <h2 id="configured-camera-heading">Configured cameras</h2>
+        {configs.length ? <div className="camera-wall">{configs.map(config => {
+            const live = cameras.find(camera => camera.id === config.id && camera.revision === config.revision)
+            return <article className="panel camera-control" key={config.id}>
+              <CameraTile camera={live ? { ...live, name: config.name, location: config.location } : config} token={token} />
+              <div className="camera-control-body">
+                <p>{config.source_ref}</p>
+                <details className="panel camera-details">
+                  <summary>Edit camera</summary>
+                  <form className="control-form" aria-label="Camera details" onSubmit={event => {
+                    event.preventDefault()
+                    const fields = new FormData(event.currentTarget)
+                    void save(`cameras/${config.id}/details`, { name: fields.get('name'),
+                      location_id: Number(fields.get('location')) })
+                  }}>
+                    <label>Camera name <input name="name" key={config.name} defaultValue={config.name} required maxLength={120} /></label>
+                    <label>Location <select name="location" key={config.location_id} defaultValue={config.location_id} required>
+                      {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
+                    </select></label>
+                    <button disabled={busy}>Save camera details</button>
+                  </form>
+                </details>
+                <form className="camera-actions" onSubmit={event => {
+                  event.preventDefault()
+                  void save(`cameras/${config.id}/mode`, { mode: config.mode,
+                    sample_hz: Number(new FormData(event.currentTarget).get('sample_hz')) })
+                }}>
+                  <label>Samples/s <input type="number" name="sample_hz" key={config.sample_hz} defaultValue={config.sample_hz}
+                    min=".2" max="5" step=".1" required /></label>
+                  <button disabled={busy}>Save rate</button>
+                </form>
+                {config.source_type === 'replay' && <form className="camera-actions" onSubmit={event => {
+                  event.preventDefault()
+                  const value = new FormData(event.currentTarget).get('recording')
+                  void save(`cameras/${config.id}/mode`, { mode: config.mode,
+                    recording_started_at: value ? new Date(String(value)).toISOString() : null })
+                }}>
+                  <label>Recording start time <input className="recording-time" type="datetime-local" name="recording" step="1"
+                    key={config.recording_started_at} defaultValue={localDateTime(config.recording_started_at)} /></label>
+                  <button disabled={busy}>Save recording time</button>
+                </form>}
+                <div className="camera-actions">{([['test', 'Test frame'], ['running', 'Start'], ['stopped', 'Stop']] as const).map(([mode, label]) =>
+                  <button key={mode} disabled={busy} onClick={() => void save(`cameras/${config.id}/mode`, { mode })}>{label}</button>)}
+                  <button className="camera-delete" disabled={busy} onClick={() => setDeleteId(config.id)}>Delete camera</button>
+                </div>
+                {deleteId === config.id && <div className="panel control-form camera-delete-confirm" role="group" aria-label={`Delete ${config.name}`}>
+                  <h3>Delete {config.name}?</h3>
+                  <p>The feed will stop. Its saved sightings and evidence will remain available.</p>
+                  <div className="camera-actions">
+                    <button autoFocus disabled={busy} onClick={() => setDeleteId(null)}>Cancel</button>
+                    <button className="camera-delete" disabled={busy} onClick={() => void removeCamera(config.id)}>Confirm delete</button>
+                  </div>
+                </div>}
+              </div>
+            </article>
+        })}</div> : <p className="panel empty">No cameras configured.</p>}
+      </section>
     </>}
   </>
 }
