@@ -127,8 +127,11 @@ def exercise(page, client, engine, provider, mock):
     expect(panel.get_by_role("status").get_by_text("2 awaiting review")).to_be_visible()
     incidents = {row["sighting"]["id"]: row for row in get(client, "incidents", "view")["items"]}
     assert set(incidents) == {first, second}
-    alert = panel.get_by_role("region", name="New watchlist alert")
+    alert = page.get_by_role("region", name="New watchlist alert")
     expect(alert.get_by_text("New watchlist match")).to_be_visible()
+    assert alert.evaluate("node => Math.abs(innerHeight - node.getBoundingClientRect().bottom - 16) < 1"), (
+        "The alert must stay anchored to the viewport above the glass cards."
+    )
     alert.get_by_role("button", name="Review alert").click()
     expect(panel.get_by_role("img", name="Vehicle evidence")).to_be_visible()
     expect(panel.get_by_role("img", name="License plate crop")).to_be_visible()

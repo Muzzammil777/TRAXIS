@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { captureTime, labels, request, reviewLabels, timecode } from './api'
 import type { ReviewStatus, Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
@@ -146,7 +147,7 @@ export function Incidents({ token, review, unlockReview }: {
       {rows.length ? `${rows.length}${next !== null ? '+' : ''} awaiting review`
         : pendingReady ? 'No incidents awaiting review.' : 'Checking for incidents…'}
     </p>}
-    {newestAlert && <section className="watchlist-popup" aria-label="New watchlist alert">
+    {newestAlert && createPortal(<section className="watchlist-popup" aria-label="New watchlist alert">
       <p role="status"><strong>New watchlist match</strong>
         <span>{newestAlert.sighting.normalized_plate} · {newestAlert.sighting.camera}</span></p>
       <div className="camera-actions">
@@ -159,7 +160,7 @@ export function Incidents({ token, review, unlockReview }: {
         }}>Review alert</button>
         <button onClick={() => setNewestAlert(null)}>Hide alert</button>
       </div>
-    </section>}
+    </section>, document.body)}
     {error && <p className="notice incident-body" role="alert">{error}</p>}
     {rows.length ? <ul className="incident-list">{rows.map(item =>
       <li key={item.id}><button aria-pressed={selected?.id === item.id} onClick={() => {
