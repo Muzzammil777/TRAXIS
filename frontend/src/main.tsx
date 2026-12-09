@@ -135,6 +135,7 @@ function App() {
             <input id="token" name="token" type="password" required autoComplete="off" />
             {error && <p className="notice" role="alert">{error}</p>}
             <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock evidence'}</button>
+            <a href="./report.html">Report a missing vehicle</a>
           </form>
         ) : tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} open={id => void openSighting(id)}
           incidents={<Incidents token={token} review={review} unlockReview={unlockReview} />} />

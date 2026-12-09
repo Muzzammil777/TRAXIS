@@ -39,6 +39,10 @@ Open the [dashboard](http://127.0.0.1:5173/). To play a recording, put it in `da
 
 To rename a registered camera or assign it to another location, unlock **Settings** and choose **Edit camera** on its card. Use **Add location** first if the location is missing. Saved sightings keep their recorded camera and location.
 
+Use **Settings → Find location on map** to search for a place, choose a result, and click the map to position the pin. Save the location, then assign cameras to it.
+
+Use **Report a missing vehicle** on the lock screen or open `/report.html` on the frontend. Reports go to **Cases → Citizen reports**, where case staff verify the contact before opening a case. Run the database upgrade above before starting this version.
+
 The browser remembers unlocked roles while you switch pages. Operations and Watchlist share review access. Use **Lock workspace** to clear every token, or lock an individual role from its page.
 
 ## Verify
@@ -51,6 +55,8 @@ Pop-Location
 ```
 
 The [Traffic, Cases, and replay checks](docs/operator-guide.md#repeat-the-traffic-cases-and-ad-replay-checks) use disposable PostgreSQL and local fixtures. The guide includes the A–D demo, recorded verification results, and [deployment instructions](docs/operator-guide.md#render-deployment).
+
+With the same fixtures and Playwright set up, run `.\.venv\Scripts\python.exe scripts/check_citizen_locations.py` to check submission, staff review, and camera assignment to a pinned location.
 
 ## Repository layout
 

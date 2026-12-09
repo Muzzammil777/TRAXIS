@@ -131,20 +131,21 @@ def check_ui(page, cases, sightings, output):
         form.get_by_label("Source", exact=True).select_option(mode)
         form.get_by_role("button", name="Apply filters").click()
         for label, value in zip(("Passages", "Distinct readable plates", "Unreadable passages"), values):
-            expect(summary.get_by_text(label, exact=True).locator("..").locator("dd")).to_have_text(str(value))
+            expect(summary.get_by_text(label, exact=True).locator("..").locator("dd").first).to_have_text(str(value))
 
     window("live", (2, 1, 1))
     window("replay", (2, 2, 0))
     window("all", (5, 2, 1), until="2026-02-10T10:30:01")
-    expect(summary.get_by_text("1 uncertain", exact=True)).to_be_visible()
-    expect(summary.get_by_text("80% confidence", exact=False)).to_be_visible()
+    expect(summary.get_by_text("Uncertain reads", exact=True).locator("..").locator("dd").first).to_have_text("1")
     window("all", (4, 2, 1))
     chart = page.get_by_role("region", name="Passages per camera")
     for name in ("Camera A", "Camera B", "Camera C", "Camera D"):
         expect(chart.get_by_role("button", name=f"{name}, 1 passage", exact=True)).to_be_visible()
     hourly = page.get_by_role("region", name="Hourly volume")
-    expect(hourly.get_by_text("UTC", exact=True)).to_be_visible()
-    expect(hourly.get_by_text("2026-02-10 04:00", exact=True).locator("..").locator("strong")).to_have_text("4")
+    bucket = hourly.locator("time").filter(has_text="10:00")
+    expect(bucket).to_have_attribute("datetime", "2026-02-10T04:30:03.000Z")
+    expect(bucket.locator("..").locator("strong")).to_have_text("4")
+    expect(hourly.get_by_label("Show hours with zero passages")).not_to_be_checked()
     if output:
         page.screenshot(path=output / "traffic-fixture.png")
     chart.get_by_role("button", name="Camera B, 1 passage", exact=True).click()

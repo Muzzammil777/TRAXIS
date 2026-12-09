@@ -22,6 +22,7 @@ from .config import ConfigError, db_engine, check_connection, setting
 from .auth import can_view, can_ingest
 from .camera_connections import router as camera_connections_router
 from .case_actions import router as case_actions_router
+from .citizen_reports import ReportRate, router as citizen_reports_router
 from .db import Camera, Location, Sighting
 from .operations import router
 from .observations import plate_key
@@ -75,6 +76,7 @@ async def lifespan(app: FastAPI):
         app.state.previews = {}
         app.state.camera_revisions = {}
         app.state.camera_tests = {}
+        app.state.report_rate = ReportRate()
         provider = configured_provider()
         app.state.email_provider_configured = provider is not None
         if provider:
@@ -104,6 +106,7 @@ app.include_router(camera_connections_router)
 app.include_router(review_router)
 app.include_router(case_actions_router)
 app.include_router(traffic_router)
+app.include_router(citizen_reports_router)
 
 
 @app.exception_handler(SQLAlchemyError)

@@ -12,23 +12,27 @@ type TrafficReport = {
   hourly: { hour: string; passages: number }[]
   camera_health: Health[]
 }
-const counts: [keyof Counts, string][] = [
-  ['passages', 'Passages'], ['distinct_readable', 'Distinct readable plates'],
-  ['unreadable', 'Unreadable passages'],
+const counts: [keyof Counts, string, string][] = [
+  ['passages', 'Passages', 'Each saved passage. A vehicle can pass more than once.'],
+  ['distinct_readable', 'Distinct readable plates', 'Each readable plate is counted once in the selected period.'],
+  ['unreadable', 'Unreadable passages', 'A vehicle was detected without usable plate text.'],
+  ['uncertain', 'Uncertain reads', 'The plate text needs review. These reads still count as passages.'],
 ]
+const sources = { live: 'Live only', replay: 'Replay only', all: 'Live and replay' }
+type Source = keyof typeof sources
 const healthLabels: Record<string, string> = {
   stale: 'Downtime · stale feed', unavailable: 'Downtime · source unavailable',
   waiting: 'Downtime · waiting for laptop', stopped: 'Stopped',
   running: 'Running', tested: 'Test frame received', connecting: 'Connecting', ended: 'Replay ended',
 }
 
-function initialWindow() {
+function recentWindow(hours: number, mode: Source = 'live') {
   const end = new Date()
-  const start = new Date(end.getTime() - 86_400_000)
-  return { start: localDateTime(start.toISOString()), end: localDateTime(end.toISOString()), mode: 'live' }
+  const start = new Date(end.getTime() - hours * 3_600_000)
+  return { start: localDateTime(start.toISOString()), end: localDateTime(end.toISOString()), mode }
 }
 
-function windowParams(filter: ReturnType<typeof initialWindow>) {
+function windowParams(filter: ReturnType<typeof recentWindow>) {
   return new URLSearchParams({
     start: new Date(filter.start).toISOString(), end: new Date(filter.end).toISOString(), mode: filter.mode,
   })
@@ -79,7 +83,7 @@ function CameraPassages({ camera, query, token, close, open }: {
         <strong className={row.read_status === 'uncertain' ? 'timeline-network' : undefined}>
           {row.normalized_plate ?? labels[row.read_status]}
         </strong>
-        <span>{labels[row.read_status]}</span>
+        {row.normalized_plate && <span>{labels[row.read_status]}</span>}
       </button>
     </li>)}</ul> : rows && <p>No passages for this camera in the selected window.</p>}
     {next !== null && <button className="more" disabled={busy} onClick={() => void load(undefined, next)}>Load older sightings</button>}
@@ -87,14 +91,18 @@ function CameraPassages({ camera, query, token, close, open }: {
 }
 
 export function Traffic({ token, open }: { token: string; open: (id: number) => void }) {
-  const [filter, setFilter] = useState(initialWindow)
+  const [filter, setFilter] = useState(() => recentWindow(24))
   const [applied, setApplied] = useState(filter)
   const [report, setReport] = useState<TrafficReport | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [camera, setCamera] = useState<CameraTotal | null>(null)
+  const [showEmptyHours, setShowEmptyHours] = useState(false)
   const selectedBar = useRef<HTMLButtonElement>(null)
   const displayZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const dateTime = new Intl.DateTimeFormat(undefined, {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -113,46 +121,59 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
       setError('Choose a valid end time after the start time.')
       return
     }
+    loadWindow(filter)
+  }
+
+  function loadWindow(next: typeof filter) {
     setError('')
     setReport(null)
     setCamera(null)
     setLoading(true)
-    setApplied({ ...filter })
+    setApplied({ ...next })
   }
 
+  function chooseRecent(hours: number) {
+    const next = recentWindow(hours, filter.mode)
+    setFilter(next)
+    loadWindow(next)
+  }
+
+  const visibleHours = report?.hourly.filter(row => showEmptyHours || row.passages > 0) ?? []
   const maximum = Math.max(1, ...(report?.hourly.map(row => row.passages) ?? []))
   const maxCamera = Math.max(1, ...(report?.cameras.map(row => row.passages) ?? []))
   return <>
     <div className="page-heading"><h1>Traffic analytics</h1></div>
     <section className="panel traffic-panel" aria-label="Traffic filters">
+      <div className="camera-actions">
+        <button disabled={loading} onClick={() => chooseRecent(1)}>Last hour</button>
+        <button disabled={loading} onClick={() => chooseRecent(24)}>Last 24 hours</button>
+      </div>
       <form className="camera-actions traffic-filters" onSubmit={apply}>
         <label>From <input type="datetime-local" required step="1" value={filter.start}
           onChange={e => setFilter({ ...filter, start: e.target.value })} /></label>
         <label>To <input type="datetime-local" required step="1" value={filter.end}
           onChange={e => setFilter({ ...filter, end: e.target.value })} /></label>
-        <label>Source <select aria-label="Source" value={filter.mode} onChange={e => setFilter({ ...filter, mode: e.target.value })}>
-          <option value="live">Live only</option><option value="replay">Replay only</option>
-          <option value="all">Live and replay</option>
+        <label>Source <select aria-label="Source" value={filter.mode} onChange={e => setFilter({ ...filter, mode: e.target.value as Source })}>
+          {Object.entries(sources).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
         </select></label>
         <button className="primary" disabled={loading}>Apply filters</button>
       </form>
-      <p>Filter time zone <strong>{displayZone}</strong>. From is inclusive and To is exclusive.
-        Timed replays use recording start plus clip offset.</p>
+      <p>Times use <strong>{displayZone}</strong>. Set a recording start time in Settings to include a replay.</p>
     </section>
     {loading && <p role="status">Loading traffic counts…</p>}
     {error && <p className="notice" role="alert">{error}</p>}
     {report && <>
       <section className="panel traffic-panel" aria-label="Traffic totals">
-        <dl className="traffic-totals">{counts.map(([key, label]) =>
-          <div key={key}><dt>{label}</dt><dd>{report.totals[key]}</dd></div>)}</dl>
-        <p><strong>{report.totals.uncertain} uncertain</strong> · OCR returned text below the readable standard.
-          Readable requires at least four characters and one consistent result among reads at 80% confidence or higher.
-          Uncertain reads count as passages and are excluded from both the distinct readable and unreadable totals.</p>
+        <p className="traffic-period"><strong>{sources[applied.mode]}</strong> · {dateTime.format(new Date(applied.start))}
+          {' – '}{dateTime.format(new Date(applied.end))}</p>
+        <dl className="traffic-totals">{counts.map(([key, label, description]) =>
+          <div key={key}><dt>{label}</dt><dd>{report.totals[key]}</dd><dd className="traffic-description">{description}</dd></div>)}</dl>
         {!report.totals.passages && <p>No passages in the selected window.</p>}
       </section>
       <div className="traffic-layout">
         <section className="panel traffic-panel" aria-label="Passages per camera">
           <h2>Passages per camera</h2>
+          <p>Select a camera to inspect the sightings counted in this period.</p>
           {report.cameras.length === 0 ? <p>No camera passages in this window.</p> :
             <ul className="camera-bars">{report.cameras.map(row => <li key={row.id ?? row.name}>
               <button aria-pressed={camera?.id === row.id && camera?.name === row.name}
@@ -165,13 +186,21 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
             </li>)}</ul>}
         </section>
         <section className="panel traffic-panel" aria-label="Hourly volume">
-          <h2>Hourly volume <small>UTC</small></h2>
-          <div className="hourly-volume">{report.hourly.map(row =>
-            <div key={row.hour} className="volume-row">
-              <time dateTime={row.hour}>{row.hour.slice(0, 16).replace('T', ' ')}</time>
+          <h2>Hourly volume</h2>
+          <p>Counts are grouped into one-hour intervals within your selected period.</p>
+          <label className="traffic-empty-hours"><input type="checkbox" checked={showEmptyHours}
+            onChange={event => setShowEmptyHours(event.target.checked)} /> Show hours with zero passages</label>
+          {visibleHours.length === 0 && <p>No hours with passages in this period.</p>}
+          <div className="hourly-volume">{visibleHours.map(row => {
+            const hour = Date.parse(row.hour)
+            const start = new Date(Math.max(hour, Date.parse(applied.start)))
+            const end = new Date(Math.min(hour + 3_600_000, Date.parse(applied.end)))
+            return <div key={row.hour} className="volume-row">
+              <time dateTime={start.toISOString()}>{dateTime.formatRange(start, end)}</time>
               <span className="volume-track" aria-hidden="true"><span style={{ width: `${row.passages / maximum * 100}%` }} /></span>
               <strong>{row.passages}</strong>
-            </div>)}</div>
+            </div>
+          })}</div>
         </section>
       </div>
       {camera && <CameraPassages key={camera.id ?? camera.name} camera={camera}

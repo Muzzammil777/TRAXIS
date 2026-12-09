@@ -253,7 +253,7 @@ class CameraRun:
                                          frame.timestamp_ms, frame.digest, frame.at)
             track, _, digest, best_at = self.tracks[track_id]
             best = track.best
-            track.observe(vehicle, Candidate(frame.timestamp_ms, float(score)), plate_model, ocr)
+            track.observe(frame.image, vehicle, Candidate(frame.timestamp_ms, float(score)), plate_model, ocr)
             self.tracks[track_id] = (track, frame.timestamp_ms, digest, frame.at if track.best is not best else best_at)
         expired = [key for key, (_, last, _, _) in self.tracks.items() if frame.timestamp_ms - last > 3000]
         for key in expired:

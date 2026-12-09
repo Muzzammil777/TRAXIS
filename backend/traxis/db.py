@@ -1,6 +1,7 @@
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Identity, Integer, Text, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Identity, Integer, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -82,6 +83,7 @@ class MissingCase(Base):
     vehicle_description: Mapped[str] = mapped_column(Text)
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_known_location: Mapped[str] = mapped_column(Text)
+    last_known_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     owner_contact: Mapped[str] = mapped_column(Text)
     contact_verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     owner_email: Mapped[str | None] = mapped_column(Text)
@@ -91,6 +93,24 @@ class MissingCase(Base):
     recovery_reason: Mapped[str | None] = mapped_column(Text)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_by: Mapped[str | None] = mapped_column(Text)
+
+
+class CitizenReport(Base):
+    __tablename__ = "citizen_reports"
+    __table_args__ = {"schema": "traxis"}
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    receipt: Mapped[UUID] = mapped_column(Uuid, unique=True)
+    plate: Mapped[str] = mapped_column(Text)
+    vehicle_description: Mapped[str] = mapped_column(Text)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_known_location: Mapped[str] = mapped_column(Text)
+    owner_contact: Mapped[str] = mapped_column(Text)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[str | None] = mapped_column(Text)
+    dismissal_reason: Mapped[str | None] = mapped_column(Text)
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("traxis.missing_cases.id"), unique=True)
 
 
 class WatchlistEntry(Base):

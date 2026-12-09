@@ -5,6 +5,7 @@ import { AccessForm } from './operations'
 import { CaseEmail } from './caseEmail'
 import type { CaseEmailData } from './caseEmail'
 import type { Observation } from './trajectory'
+import { CitizenInbox } from './citizenInbox'
 
 type CaseRecord = CaseEmailData & {
   id: number
@@ -12,6 +13,7 @@ type CaseRecord = CaseEmailData & {
   vehicle_description: string
   reported_at: string
   last_known_location: string
+  last_known_at?: string | null
   owner_contact: string
   contact_verified_at: string
   last_verified_sighting: Observation | null
@@ -94,6 +96,11 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
       setToken(access)
     }} /> : <>
     {error && <p className="notice" role="alert">{error}</p>}
+    <CitizenInbox access={token} onCaseOpened={id => void perform(async () => {
+      await loadCases(token)
+      const reply = await request(`cases/${id}`, token)
+      setRecord(await reply.json())
+    })} />
     <div className="cases-layout">
       <div className="cases-sidebar">
         <section className="panel list case-list" aria-label="Saved cases">
@@ -141,7 +148,8 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
           <h2>Case #{record.id}</h2>
           <dl className="case-summary">
             <div><dt>Plate</dt><dd>{record.plate}</dd></div>
-            <div><dt>Last reported location</dt><dd>{record.last_known_location}</dd></div>
+            <div><dt>Last reported location</dt><dd>{record.last_known_location}
+              {record.last_known_at && <><br />{new Date(record.last_known_at).toLocaleString()}</>}</dd></div>
             <div><dt>Last verified camera sighting</dt><dd>{record.last_verified_sighting ? <>
               {record.last_verified_sighting.camera}<br />
               {record.last_verified_sighting.location ?? 'Camera location unavailable'}<br />

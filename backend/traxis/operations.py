@@ -100,12 +100,15 @@ class CameraCommand(FormModel):
     recording_started_at: AwareDatetime | None = None
 
 
-class CaseInput(FormModel):
+class CaseVehicle(FormModel):
     plate: Annotated[str, StringConstraints(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9 -]+$")]
     vehicle_description: ShortText
-    reported_at: AwareDatetime
     last_known_location: ShortText
     owner_contact: ShortText
+
+
+class CaseInput(CaseVehicle):
+    reported_at: AwareDatetime
     contact_verified: Literal[True]
 
 
@@ -366,6 +369,7 @@ def preview_frame(camera_id: int, request: Request):
 def case_data(row):
     return {"id": row.id, "plate": row.plate, "vehicle_description": row.vehicle_description,
             "reported_at": row.reported_at.isoformat(), "last_known_location": row.last_known_location,
+            "last_known_at": row.last_known_at.isoformat() if row.last_known_at else None,
             "owner_contact": row.owner_contact, "contact_verified_at": row.contact_verified_at.isoformat(),
             "owner_email": row.owner_email, "email_verified_at": row.email_verified_at.isoformat() if row.email_verified_at else None,
             "email_verified_by": row.email_verified_by, "closed_at": row.closed_at.isoformat() if row.closed_at else None,
@@ -390,17 +394,22 @@ def list_cases(request: Request, before: Annotated[int | None, Query(gt=0, le=2*
 
 @router.post("/cases", dependencies=[Depends(can_manage_cases)])
 def create_case(body: CaseInput, request: Request):
-    key = plate_key(body.plate)
-    if key is None:
-        raise HTTPException(422, "Enter a plate using letters, numbers, spaces or hyphens.")
     with Session(request.app.state.engine) as session, session.begin():
-        row = MissingCase(**body.model_dump(exclude={"contact_verified"}))
-        session.add(row)
-        session.flush()
-        session.add(WatchlistEntry(case_id=row.id, category="missing", plate=row.plate, plate_key=key,
-                                  reason="Vehicle reported missing", active_from=row.reported_at))
+        row = insert_case(session, body.model_dump(exclude={"contact_verified"}))
         return private_json(dict(case_data(row), timeline=[], last_verified_sighting=None, notifications=[],
                                  email_provider_configured=request.app.state.email_provider_configured), 201)
+
+
+def insert_case(session, details):
+    key = plate_key(details["plate"])
+    if key is None:
+        raise HTTPException(422, "Enter a plate using letters, numbers, spaces or hyphens.")
+    row = MissingCase(**details)
+    session.add(row)
+    session.flush()
+    session.add(WatchlistEntry(case_id=row.id, category="missing", plate=row.plate, plate_key=key,
+                               reason="Vehicle reported missing", active_from=row.reported_at))
+    return row
 
 
 @router.get("/cases/{case_id}", dependencies=[Depends(can_manage_cases)])

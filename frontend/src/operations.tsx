@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { labels, localDateTime, request, sightingTime } from './api'
 import type { Sighting } from './api'
 import { CameraRegistration } from './cameraRegistration'
+import type { Point } from './locationPicker'
+
+const LocationPicker = lazy(() => import('./locationPicker'))
 
 type CameraMode = 'stopped' | 'test' | 'running'
 type Camera = {
@@ -210,6 +213,19 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [deleteId, setDeleteId] = useState<number | null>(null)
+  const [locationName, setLocationName] = useState('')
+  const [coordinates, setCoordinates] = useState({ latitude: '', longitude: '' })
+  const [showMap, setShowMap] = useState(false)
+  const pickLocation = useCallback(([longitude, latitude]: Point, label?: string) => {
+    setCoordinates({ latitude: latitude.toFixed(6), longitude: longitude.toFixed(6) })
+    if (label) setLocationName(current => current.trim() ? current : label.slice(0, 120))
+  }, [])
+
+  function resetLocation() {
+    setLocationName('')
+    setCoordinates({ latitude: '', longitude: '' })
+    setShowMap(false)
+  }
 
   async function removeCamera(id: number) {
     setBusy(true)
@@ -253,6 +269,7 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
   return <>
     <div className="page-heading"><h1>Settings</h1>{admin && <button onClick={() => {
       setAdmin(''); setError(''); setConfigs([]); setLocations([]); setLinks([]); setDeleteId(null)
+      resetLocation()
     }}>Lock settings</button>}</div>
     {!admin ? <AccessForm label="Administrator access token" purpose="Unlock camera and location settings for this session." unlock={async role => {
       await request('locations', role)
@@ -260,7 +277,7 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
     }} /> : <>
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="settings-grid camera-settings-grid">
-        <form className="panel control-form" onSubmit={event => {
+        <form className="panel control-form" onReset={resetLocation} onSubmit={event => {
           event.preventDefault()
           const fields = new FormData(event.currentTarget)
           const latitude = fields.get('latitude')
@@ -269,11 +286,20 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
             longitude: longitude ? Number(longitude) : null }, event.currentTarget)
         }}>
           <h2>Add location</h2>
-          <label>Location name<input name="name" required maxLength={120} /></label>
+          <label>Location name<input name="name" value={locationName} onChange={event => setLocationName(event.target.value)}
+            required maxLength={120} /></label>
+          <button type="button" aria-expanded={showMap} onClick={() => setShowMap(value => !value)}>
+            {showMap ? 'Hide location map' : 'Find location on map'}
+          </button>
+          {showMap && <Suspense fallback={<p role="status">Loading the location map…</p>}>
+            <LocationPicker {...coordinates} onPick={pickLocation} />
+          </Suspense>}
           <fieldset className="connection-fields">
             <legend>Camera plot coordinates (optional)</legend>
-            <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" /></label>
-            <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" /></label>
+            <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" value={coordinates.latitude}
+              onChange={event => setCoordinates({ ...coordinates, latitude: event.target.value })} /></label>
+            <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" value={coordinates.longitude}
+              onChange={event => setCoordinates({ ...coordinates, longitude: event.target.value })} /></label>
           </fieldset>
           <button className="primary" disabled={busy}>Add location</button>
         </form>

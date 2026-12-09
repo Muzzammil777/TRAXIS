@@ -96,7 +96,7 @@ class Track:
     best: Candidate | None = None
     confident_reads: set[str] = field(default_factory=set)
 
-    def observe(self, vehicle, candidate, detector, ocr):
+    def observe(self, frame, vehicle, candidate, detector, ocr):
         self.frame_count += 1
         results = detector.predict(vehicle)
         plate = None
@@ -117,7 +117,8 @@ class Track:
                         self.confident_reads.add(candidate.normalized)
                 break
         if self.best is None or candidate.rank() > self.best.rank():
-            candidate.vehicle = jpeg(vehicle)
+            # The detection box is useful for OCR, but can enclose only part of a vehicle.
+            candidate.vehicle = jpeg(frame)
             candidate.plate = jpeg(plate) if plate is not None and plate.size else None
             self.best = candidate
 
@@ -173,7 +174,7 @@ def passages(video, models, stride):
                         active[track_id] = Track(track_id, frame_index, timestamp_ms, frame_index)
                     track = active[track_id]
                     track.last_frame = frame_index
-                    track.observe(vehicle, Candidate(timestamp_ms, confidence), plate_model, ocr)
+                    track.observe(frame, vehicle, Candidate(timestamp_ms, confidence), plate_model, ocr)
             expired = [key for key, track in active.items() if frame_index - track.last_frame > 30 * stride]
             for key in expired:
                 yield active.pop(key)

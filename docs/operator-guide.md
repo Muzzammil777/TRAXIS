@@ -44,7 +44,7 @@ if ($LASTEXITCODE -eq 0) { Move-Item -Force data/models/yolo11n.pt.part data/mod
 
 - [Ultralytics YOLO11n](https://github.com/ultralytics/yolo11) detects COCO cars, motorcycles, buses and trucks. ByteTrack groups detections by vehicle passage.
 - [Open Image Models](https://github.com/ankandrew/open-image-models) supplies the YOLOv9-t plate detector. [Fast Plate OCR](https://github.com/ankandrew/fast-plate-ocr) supplies the CCT-XS v2 global OCR model. FastALPR downloads and caches both ONNX models when they first load. The three models run on CPU.
-- TRAXIS saves the strongest available frame per track. OCR confidence is the mean of the returned character scores when the model provides per-character scores. A low-confidence, short or conflicting result is marked **Uncertain read**. Missing or unusable OCR text is marked **Unreadable**, and any available raw result and crop remain visible. Detector scores and OCR scores are model outputs.
+- TRAXIS saves the full camera frame associated with the selected track reading and keeps its plate crop separately. OCR confidence is the mean of the returned character scores when the model provides per-character scores. A low-confidence, short or conflicting result is marked **Uncertain read**. Missing or unusable OCR text is marked **Unreadable**, and any available raw result and crop remain visible. Detector scores and OCR scores are model outputs.
 
 ### Verify the database, migrate, and start
 
@@ -181,6 +181,8 @@ VITE_CASE_MAP_ZOOM=14
 The center is in longitude, latitude order. Leave it unset to fit the case's mapped positions automatically. Add camera coordinates in **Settings** before recording sightings. Select a numbered pin or a timeline entry to view its evidence without leaving the case. At shared coordinates, each sighting retains its own numbered button. Sightings without coordinates are marked **Camera location not mapped**.
 
 The browser requests public map assets for the displayed viewport. It draws camera pins locally and retrieves case data and evidence through TRAXIS. The demo requires internet access and WebGL support to display the basemap. The timeline and its evidence remain usable if the map cannot load.
+
+In **Settings**, use **Find location on map** when adding a location. Submit a place or address search, select the matching result, then click the map to place the pin exactly. The form fills in the coordinates for you. The search uses OpenStreetMap Nominatim by default. For a shared deployment with regular traffic, configure a Nominatim-compatible search endpoint through `VITE_LOCATION_SEARCH_URL` when building the frontend. [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/)
 
 Run the map browser check from the repository root with Microsoft Edge installed:
 
@@ -334,7 +336,7 @@ The browser/API rehearsal uses fictional case data and a mock provider. Real rec
 
 ### Traffic and camera coverage
 
-Traffic defaults to live passages with a known observation time. The filter's start is inclusive and end is exclusive, with a maximum range of 31 days. The form uses machine-local time and the hourly chart displays UTC buckets. **Replay only** and **Live and replay** use each configured recording start plus clip offset. Untimed recordings remain available in Sightings. Distinct readable plates are deduplicated across cameras by normalized OCR text. Unreadable and uncertain passages have separate counts.
+Traffic opens on live passages from the last 24 hours. Use **Last hour**, **Last 24 hours**, or a custom range with **Apply filters**. The start is inclusive and the end is exclusive, with a maximum range of 31 days. The form and hourly labels use the browser's time zone. **Replay only** and **Live and replay** use each configured recording start plus clip offset. Untimed recordings remain available in Sightings. A passage is a saved vehicle detection event. Distinct readable plates are deduplicated across cameras by normalized OCR text. Unreadable and uncertain passages have separate counts. Choose a camera bar to inspect its counted sightings.
 
 Camera availability shows the latest status at refresh. Stale, unavailable and missing laptop heartbeats are explicit downtime states. Stopped cameras and completed replays have separate states. Current status and historical passage counts measure different things. Historical feed uptime is unavailable.
 
@@ -350,7 +352,7 @@ $traxisScreenshots = 'data/evidence/ui-checks'
 npm.cmd --prefix frontend run build
 ```
 
-The first check opens Traffic at 1366×768. Select **Live and replay** and enter 10 February 2026, 10:00:03 through 10:30:00 in India time for the deterministic fixture. It expects four passages, two distinct readable plates, one unreadable, and one passage per camera A–D. From is inclusive. To is exclusive. The hourly buckets are labelled UTC and the filter form displays the browser time zone. Selecting a camera bar opens its counted sightings. **Back to Traffic** restores the same filters and camera selection after opening evidence.
+The first check opens Traffic at 1366×768. Select **Live and replay** and enter 10 February 2026, 10:00:03 through 10:30:00 in India time for the deterministic fixture. It expects four passages, two distinct readable plates, one unreadable, and one passage per camera A–D. From is inclusive. To is exclusive. The hourly chart shows local-time intervals within the selected range and hides empty intervals by default. Selecting a camera bar opens its counted sightings. **Back to Traffic** restores the same filters and camera selection after opening evidence.
 
 The Cases fixture confirms B before A. Select the case for **FIXTUREX** to check A at 10:00:03, B at 10:04:05, an interval of 4 min 2 sec, and B as the latest verified sighting. Pin 2 and row 2 select the same evidence. The fixture also checks an unmapped camera and admits a permitted transition through an intermediate camera without a sighting. The map script exercises overlapping pins separately. The screenshots with `fixture` in the names use synthetic evidence.
 
@@ -463,6 +465,8 @@ The evaluator uses the same replay reader, detector, OCR and passage grouping as
 - **Laptop** Use the importer or camera worker with `--api https://YOUR-API.onrender.com` and the deployed ingest token. Keep live source URLs in `laptop/.env`.
 
 After deploy, check that the API is ready, then open the static site and verify sighting #1 still loads both private images. In Operations confirm that starting a camera connects the laptop worker and restores previews. Use the fictional-case procedure above for email.
+
+Run the database migration before enabling citizen intake. Share `/report.html` on the deployed frontend for submissions. The page returns a receipt. Staff open **Cases → Citizen reports** to review a submission, verify the contact and open a case, or dismiss the report. Opening a case adds it to the watchlist through the same case workflow. The report's last-seen time is shown separately from its submission time.
 
 ```powershell
 $traxisRenderApi = (Read-Host 'Render API HTTPS origin').TrimEnd('/')

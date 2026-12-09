@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import 'maplibre-gl/dist/maplibre-gl.css'
+import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl'
 import type { Sighting } from './api'
-
-setWorkerUrl(workerUrl)
-
-const style = import.meta.env.VITE_CASE_MAP_STYLE_URL || 'https://tiles.openfreemap.org/styles/liberty'
+import { mapStyle } from './mapSetup'
 const configuredZoom = Number(import.meta.env.VITE_CASE_MAP_ZOOM || 14)
 const zoom = Number.isFinite(configuredZoom) && configuredZoom >= 0 && configuredZoom <= 20 ? configuredZoom : 14
 
@@ -56,7 +51,7 @@ export default function CaseMap({ entries, selection, select, label = 'Confirmed
     let view: MapLibreMap
     try {
       view = new MapLibreMap({
-        container: container.current, style, center: center ?? groups[0].coordinates, zoom,
+        container: container.current, style: mapStyle, center: center ?? groups[0].coordinates, zoom,
         attributionControl: { compact: false }, hash: false,
         transformRequest: url => ({ url, credentials: 'same-origin', referrerPolicy: 'no-referrer' }),
         dragRotate: false, pitchWithRotate: false,
