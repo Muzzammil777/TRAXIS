@@ -9,6 +9,7 @@ import { confidence, EvidenceImage } from './evidence'
 import { Incidents, PlateSearch, Watchlist, reviewText } from './reviews'
 import type { ReviewAccess } from './reviews'
 import { Traffic } from './traffic'
+import { PageHeading } from './pageHeading'
 import './style.css'
 
 function groupSightings(rows: Sighting[]) {
@@ -157,11 +158,10 @@ function App() {
         <button className="workspace-lock" onClick={lock} disabled={busy}>Lock workspace</button>
       </header>
       <main>
-        {tab === 'Sightings' && <div className="page-heading">
-          <h1>Recorded sightings</h1>
+        {tab === 'Sightings' && <PageHeading title="Recorded sightings">
           {evidenceFromTraffic && <button onClick={() => setTab('Traffic')}>Back to Traffic</button>}
           <button onClick={() => void load(token)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</button>
-        </div>}
+        </PageHeading>}
         {error && <p className="notice" role="alert">{error}</p>}
         {(tab === 'Operations' || tab === 'Settings') && cameraState.error &&
           <p className="notice" role="status">{cameraState.error}</p>}
@@ -175,6 +175,33 @@ function App() {
           : tab === 'Traffic' ? null
           : tab === 'Plate search' ? <PlateSearch token={token} open={id => void openSighting(id)} /> : (
           <div className="workspace evidence-workspace">
+            <section className="panel list evidence-list" aria-label="Sighting list">
+              <div className="panel-heading"><h2>Sightings</h2><span>{rows.length} loaded</span></div>
+              {rows.length > 0 ? (
+                groupSightings(rows).map((clip, index) => (
+                  <div key={clip[0].id}>
+                    {index > 0 && <p className="clip-gap">Time between these sources is unknown</p>}
+                    <ul>
+                      {clip.map(row => (
+                        <li key={row.id}>
+                          <button className="sighting" aria-pressed={selected === row.id} onClick={() => {
+                            setDetail(null)
+                            setSelected(row.id)
+                          }}>
+                            <span>{row.camera}<small>Sighting #{row.id}</small></span>
+                            <code>{sightingTime(row)}</code>
+                            <span>{row.normalized_plate ?? labels[row.read_status]}
+                              {row.normalized_plate && row.read_status === 'uncertain' && <small>Uncertain read</small>}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              ) : <p className="empty">No recorded sightings yet.</p>}
+              {more && <button className="more" disabled={busy} onClick={() => void load(token, rows.at(-1)?.id)}>Load older sightings</button>}
+            </section>
             <section className="panel vehicle-panel" aria-label="Selected vehicle">
               <div className="panel-heading">
                 <h2>{active ? active.camera : 'Vehicle evidence'}</h2>
@@ -206,33 +233,6 @@ function App() {
                 </div>
               </aside>
             )}
-            <section className="panel list evidence-list" aria-label="Sighting list">
-              <div className="panel-heading"><h2>Sightings</h2><span>{rows.length} loaded</span></div>
-              {rows.length > 0 ? (
-                groupSightings(rows).map((clip, index) => (
-                  <div key={clip[0].id}>
-                    {index > 0 && <p className="clip-gap">Time between these sources is unknown</p>}
-                    <ul>
-                      {clip.map(row => (
-                        <li key={row.id}>
-                          <button className="sighting" aria-pressed={selected === row.id} onClick={() => {
-                            setDetail(null)
-                            setSelected(row.id)
-                          }}>
-                            <span>{row.camera}<small>Sighting #{row.id}</small></span>
-                            <code>{sightingTime(row)}</code>
-                            <span>{row.normalized_plate ?? labels[row.read_status]}
-                              {row.normalized_plate && row.read_status === 'uncertain' && <small>Uncertain read</small>}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))
-              ) : <p className="empty">No recorded sightings yet.</p>}
-              {more && <button className="more" disabled={busy} onClick={() => void load(token, rows.at(-1)?.id)}>Load older sightings</button>}
-            </section>
           </div>
         )}
         {trafficOpened && <div hidden={tab !== 'Traffic'}>

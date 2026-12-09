@@ -5,6 +5,7 @@ import { captureTime, labels, request, reviewLabels, timecode } from './api'
 import type { ReviewStatus, Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
 import { AccessForm } from './operations'
+import { PageHeading } from './pageHeading'
 
 type Category = 'missing' | 'flagged'
 const categories = { missing: 'Reported missing', flagged: 'Flagged for operator review' }
@@ -246,21 +247,27 @@ export function PlateSearch({ token, open }: { token: string; open: (id: number)
     finally { setBusy(false) }
   }
   return <>
-    <div className="page-heading"><h1>Plate search</h1></div>
+    <PageHeading title="Plate search" />
     <form className="panel control-form review-search" onSubmit={event => { event.preventDefault(); void search(plate.trim()) }}>
-      <label>Plate<input value={plate} onChange={event => setPlate(event.target.value)} maxLength={64} required /></label>
-      <button className="primary" disabled={busy || !plate.trim()}>Search</button>
+      <div className="search-fields">
+        <label>Plate<input value={plate} onChange={event => setPlate(event.target.value)} maxLength={64} required /></label>
+        <button className="primary" disabled={busy || !plate.trim()}>Search</button>
+      </div>
       {error && <p className="notice" role="alert">{error}</p>}
     </form>
-    {searched && <section className="panel list case-record" aria-label="Plate search results">
-      <div className="panel-heading"><h2>Results for {searched}</h2></div>
-      {ordered.length ? <ul>{ordered.map(row => <li key={row.id}>
-        <button className="sighting" onClick={() => open(row.id)}>
+    {searched && <section className="panel list search-results" aria-label="Plate search results">
+      <div className="panel-heading"><h2>Results for {searched}</h2>
+        <span>{ordered.length} {ordered.length === 1 ? 'sighting' : 'sightings'}{more && ' loaded'}</span>
+      </div>
+      {ordered.length ? <>
+      <div className="search-result-columns" aria-hidden="true"><span>Camera</span><span>Observation time</span><span>Review and OCR</span></div>
+      <ul>{ordered.map(row => <li key={row.id}>
+        <button className="sighting search-result-row" onClick={() => open(row.id)}>
           <span>{row.camera}<small>Sighting #{row.id} · {row.captured_at ? 'LIVE' : 'REPLAY'}</small></span>
           <span>{captureTime(row)}{!row.observed_at && !row.captured_at && <small>Clip {timecode(row.timestamp_ms)}</small>}</span>
           <span><span>{reviewText(row)}</span><small>{labels[row.read_status]}</small></span>
         </button>
-      </li>)}</ul> : <p className="empty">No sightings match this plate.</p>}
+      </li>)}</ul></> : <p className="empty">No sightings match this plate.</p>}
       {more && <button className="more" disabled={busy} onClick={() => void search(searched, rows.at(-1)?.id)}>Load older sightings</button>}
     </section>}
   </>
@@ -316,13 +323,36 @@ export function Watchlist({ access, unlockReview, lockReview }: {
   }
 
   return <>
-    <div className="page-heading"><h1>Watchlist</h1>{access && <button disabled={busy} onClick={() => {
+    <PageHeading title="Watchlist">{access && <button disabled={busy} onClick={() => {
       lockReview(); setRows([]); setNext(null); setError('')
-    }}>Lock review access</button>}</div>
+    }}>Lock review access</button>}</PageHeading>
     {!access ? <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
       unlock={unlockReview} /> : <>
       {error && <p className="notice" role="alert">{error}</p>}
-      <div className="settings-grid camera-settings-grid">
+      <div className="watchlist-layout">
+        <section className="panel list" aria-label="Watchlist entries">
+          <div className="panel-heading"><h2>Watchlist entries</h2></div>
+          {rows.length ? <ul>{rows.map(item => {
+            const expired = item.active_until !== null && Date.parse(item.active_until) <= Date.now()
+            const status = item.retired ? 'Retired' : expired ? 'Expired'
+              : Date.parse(item.active_from) > Date.now() ? 'Scheduled' : 'Active'
+            return <li className="watchlist-row" key={item.id}>
+              <div className="watchlist-entry-heading">
+                <strong>{item.plate}</strong><span className="card-status" data-state={status}>{status}</span>
+              </div>
+              <small>{categories[item.category]}{item.case_id !== null && ` · Case #${item.case_id}`}</small>
+              <p>{item.reason}</p>
+              <small>{new Date(item.active_from).toLocaleString()} – {item.active_until
+                ? new Date(item.active_until).toLocaleString() : 'Until the case closes'}</small>
+              {!item.retired && !expired && item.category === 'flagged' && <button disabled={busy} onClick={() => void act(async () => {
+                const reply = await request(`watchlist/${item.id}/retire`, access, undefined, {})
+                const updated: Flag = await reply.json()
+                setRows(current => current.map(entry => entry.id === updated.id ? updated : entry))
+              })}>Retire flag</button>}
+            </li>
+          })}</ul> : <p className="empty">{busy ? 'Loading watchlist…' : 'The watchlist is empty.'}</p>}
+          {next !== null && <button className="more" disabled={busy} onClick={() => void act(() => load(access, next))}>Load older entries</button>}
+        </section>
         <form className="panel control-form" onSubmit={event => void add(event)}>
           <h2>Flag a plate</h2>
           <label>Plate<input name="plate" required maxLength={32} /></label>
@@ -331,22 +361,6 @@ export function Watchlist({ access, unlockReview, lockReview }: {
           <label>Active until<input name="until" type="datetime-local" required /></label>
           <button className="primary" disabled={busy}>Add flagged plate</button>
         </form>
-        <section className="panel list" aria-label="Watchlist entries">
-          <div className="panel-heading"><h2>Watchlist entries</h2></div>
-          {rows.length ? <ul>{rows.map(item => <li className="watchlist-row" key={item.id}>
-            <strong>{item.plate}</strong><p>{categories[item.category]}{item.case_id !== null && ` · Case #${item.case_id}`}</p>
-            <p>{item.reason}</p>
-            <small>{new Date(item.active_from).toLocaleString()} – {item.active_until
-              ? new Date(item.active_until).toLocaleString() : 'Until the case closes'}</small>
-            {item.retired ? <p>Retired</p> : item.active_until && Date.parse(item.active_until) <= Date.now() ? <p>Expired</p>
-              : item.category === 'flagged' && <button disabled={busy} onClick={() => void act(async () => {
-                const reply = await request(`watchlist/${item.id}/retire`, access, undefined, {})
-                const updated: Flag = await reply.json()
-                setRows(current => current.map(entry => entry.id === updated.id ? updated : entry))
-              })}>Retire flag</button>}
-          </li>)}</ul> : <p className="empty">{busy ? 'Loading watchlist…' : 'The watchlist is empty.'}</p>}
-          {next !== null && <button className="more" disabled={busy} onClick={() => void act(() => load(access, next))}>Load older entries</button>}
-        </section>
       </div>
     </>}
   </>

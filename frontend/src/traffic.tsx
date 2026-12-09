@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { captureTime, labels, localDateTime, request } from './api'
 import type { Sighting } from './api'
+import { PageHeading } from './pageHeading'
 
 type Counts = { passages: number; distinct_readable: number; unreadable: number; uncertain: number }
 type Health = { id: number; name: string; source_type: string; status: string; frame_at: string | null }
@@ -142,11 +143,14 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
   const maximum = Math.max(1, ...(report?.hourly.map(row => row.passages) ?? []))
   const maxCamera = Math.max(1, ...(report?.cameras.map(row => row.passages) ?? []))
   return <>
-    <div className="page-heading"><h1>Traffic analytics</h1></div>
+    <PageHeading title="Traffic analytics" />
     <section className="panel traffic-panel" aria-label="Traffic filters">
-      <div className="camera-actions">
-        <button disabled={loading} onClick={() => chooseRecent(1)}>Last hour</button>
-        <button disabled={loading} onClick={() => chooseRecent(24)}>Last 24 hours</button>
+      <div className="traffic-filter-heading">
+        <h2>Date range and source</h2>
+        <div className="heading-actions">
+          <button disabled={loading} onClick={() => chooseRecent(1)}>Last hour</button>
+          <button disabled={loading} onClick={() => chooseRecent(24)}>Last 24 hours</button>
+        </div>
       </div>
       <form className="camera-actions traffic-filters" onSubmit={apply}>
         <label>From <input type="datetime-local" required step="1" value={filter.start}
@@ -164,8 +168,11 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
     {error && <p className="notice" role="alert">{error}</p>}
     {report && <>
       <section className="panel traffic-panel" aria-label="Traffic totals">
-        <p className="traffic-period"><strong>{sources[applied.mode]}</strong> · {dateTime.format(new Date(applied.start))}
-          {' – '}{dateTime.format(new Date(applied.end))}</p>
+        <div className="traffic-totals-heading">
+          <h2>Passage summary</h2>
+          <p className="traffic-period"><strong>{sources[applied.mode]}</strong> · {dateTime.format(new Date(applied.start))}
+            {' – '}{dateTime.format(new Date(applied.end))}</p>
+        </div>
         <dl className="traffic-totals">{counts.map(([key, label, description]) =>
           <div key={key}><dt>{label}</dt><dd>{report.totals[key]}</dd><dd className="traffic-description">{description}</dd></div>)}</dl>
         {!report.totals.passages && <p>No passages in the selected window.</p>}

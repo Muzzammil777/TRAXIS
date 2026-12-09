@@ -6,6 +6,7 @@ import { CaseEmail } from './caseEmail'
 import type { CaseEmailData } from './caseEmail'
 import type { Observation } from './trajectory'
 import { CitizenInbox } from './citizenInbox'
+import { PageHeading } from './pageHeading'
 
 type CaseRecord = CaseEmailData & {
   id: number
@@ -86,11 +87,11 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
   }
 
   return <>
-    <div className="page-heading"><h1>Missing vehicle cases</h1>
+    <PageHeading title="Missing vehicle cases">
       {token && <button disabled={busy} onClick={() => {
         setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
       }}>Lock cases</button>}
-    </div>
+    </PageHeading>
     {!token ? <AccessForm label="Case staff access token" purpose="Unlock cases and private owner details for this session." unlock={async access => {
       await request('cases', access)
       setToken(access)
@@ -130,24 +131,34 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
             <button disabled={busy}>Retrieve case</button>
           </form>
         </details>
-        <form className="panel control-form case-record" onSubmit={event => void submit(event)}>
-          <h2>Open a case</h2>
-          <label>Plate<input name="plate" required maxLength={32} /></label>
-          <label>Vehicle description<textarea name="vehicle_description" required maxLength={300} /></label>
-          <label>Reported time<input name="reported_at" type="datetime-local" required /></label>
-          <label>Last reported location<input name="last_known_location" aria-describedby="reported-location-hint"
-            required maxLength={300} /></label>
-          <small id="reported-location-hint">Location supplied when the vehicle was reported missing.</small>
-          <label>Owner contact<input name="owner_contact" required maxLength={300} /></label>
-          <label className="checkbox"><input name="contact_verified" type="checkbox" required /> I verified the owner contact.</label>
-          <button className="primary" disabled={busy}>Open case</button>
-        </form>
       </div>
       <div className="cases-workspace">
+        <details className="panel case-intake" open={!record}>
+          <summary>Open a case</summary>
+          <form className="control-form" onSubmit={event => void submit(event)}>
+            <div className="form-fields">
+              <label>Plate<input name="plate" required maxLength={32} /></label>
+              <label>Reported time<input name="reported_at" type="datetime-local" required /></label>
+            </div>
+            <label>Vehicle description<textarea name="vehicle_description" required maxLength={300} /></label>
+            <div className="form-field">
+              <label>Last reported location<input name="last_known_location" aria-describedby="reported-location-hint"
+                required maxLength={300} /></label>
+              <small id="reported-location-hint">Location supplied when the vehicle was reported missing.</small>
+            </div>
+            <label>Owner contact<input name="owner_contact" required maxLength={300} /></label>
+            <label className="checkbox"><input name="contact_verified" type="checkbox" required /> I verified the owner contact.</label>
+            <button className="primary" disabled={busy}>Open case</button>
+          </form>
+        </details>
         {record ? <section className="panel control-form case-record">
-          <h2>Case #{record.id}</h2>
+          <div className="case-record-heading">
+            <div><h2>Case #{record.id}</h2><strong>{record.plate}</strong></div>
+            <span className="card-status" data-state={record.closed_at ? 'Closed' : 'Open'}>
+              {record.closed_at ? 'Closed' : 'Open'}
+            </span>
+          </div>
           <dl className="case-summary">
-            <div><dt>Plate</dt><dd>{record.plate}</dd></div>
             <div><dt>Last reported location</dt><dd>{record.last_known_location}
               {record.last_known_at && <><br />{new Date(record.last_known_at).toLocaleString()}</>}</dd></div>
             <div><dt>Last verified camera sighting</dt><dd>{record.last_verified_sighting ? <>

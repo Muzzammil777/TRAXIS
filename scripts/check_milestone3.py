@@ -183,6 +183,7 @@ def test_workflow(page, client):
     assert client.get("sightings/1/evidence/vehicle", headers=auth("view")).content == jpeg()
     assert any(entry["case_id"] == 2 for entry in get(client, "watchlist", "review")["items"])
 
+    page.get_by_text("Open a case", exact=True).click()
     page.get_by_label("Plate", exact=True).fill("test- 204")
     page.get_by_label("Vehicle description").fill("Isolated fixture hatchback")
     page.get_by_label("Reported time").fill("2026-12-03T09:00")
