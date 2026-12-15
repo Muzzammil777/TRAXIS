@@ -5,7 +5,12 @@ Set TRAXIS_TEST_CHROMIUM to use a system Chromium instead of Playwright's.
 """
 import asyncio
 from base64 import b64decode
+from hashlib import sha256
 import os
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright, expect
@@ -23,12 +28,14 @@ ROW = {
 }
 
 
-async def main():
+async def main(recording):
     async with async_playwright() as playwright:
         executable = os.environ.get("TRAXIS_TEST_CHROMIUM")
         browser = await playwright.chromium.launch(executable_path=executable)
         page = await browser.new_page()
         counts = {"operations": 0, "preview": 0, "detail": 0}
+        if recording:
+            ROW["clip_sha256"] = sha256(recording.read_bytes()).hexdigest()
 
         async def fixture(route):
             url = urlsplit(route.request.url)
@@ -71,7 +78,8 @@ async def main():
                 else:
                     counts["detail"] += 1
                     last = {**ROW, "id": 102, "camera": "East Gate",
-                            "observed_at": "2026-02-10T04:32:00Z", "elapsed_seconds": 120}
+                            "observed_at": "2026-02-10T04:32:00Z", "captured_at": "2026-02-10T04:32:00Z",
+                            "elapsed_seconds": 120}
                     await route.fulfill(json={
                         "id": CASE_ID, "plate": ROW["normalized_plate"], "vehicle_description": "Fixture car",
                         "reported_at": ROW["observed_at"], "last_known_location": "Parking",
@@ -118,11 +126,42 @@ async def main():
         await expect(page.get_by_role("button", name="1. North Gate", exact=False)).to_have_attribute("aria-pressed", "true")
         await expect(page.get_by_role("heading", name="Sighting #101 · North Gate")).to_be_visible()
         assert counts["detail"] == 1
+        async with page.expect_download() as download:
+            await page.get_by_role("button", name="Download redacted summary").click()
+        file = await download.value
+        assert file.suggested_filename == f"traxis-case-{CASE_ID}-redacted.txt"
+        contents = (await file.path()).read_text(encoding="utf-8")
+        assert "REPLAY · 2026-02-10T04:30:00.000Z" in contents
+        assert "LIVE · 2026-02-10T04:32:00.000Z · 120 s" in contents
+        assert not any(private in contents for private in (
+            "Fixture contact", "FIXTURE123", "North Gate", "East Gate", "Parking", "Fixture car",
+        ))
+        if recording:
+            selected = page.get_by_role("region", name="Selected sighting evidence")
+            await selected.get_by_text("Play replay excerpt", exact=True).click()
+            chooser = selected.get_by_label("Original replay recording")
+            await chooser.set_input_files({"name": "incorrect.webm", "mimeType": "video/webm", "buffer": b"wrong"})
+            await expect(selected.get_by_text("This is not the recording", exact=False)).to_be_visible()
+            await chooser.set_input_files(recording)
+            play = selected.get_by_role("button", name="Play excerpt", exact=True)
+            await expect(play).to_be_visible()
+            await play.click()
+            await page.wait_for_function("document.querySelector('video').currentTime > 0.1")
+            await page.wait_for_function("document.querySelector('video').paused && document.querySelector('video').currentTime > 1")
+            await page.get_by_role("button", name="2. East Gate", exact=False).click()
+            await expect(selected.get_by_text("Play replay excerpt", exact=True)).to_have_count(0)
         await page.get_by_role("button", name="Lock workspace").click()
         await expect(page.get_by_label("Evidence access token")).to_be_visible()
         await browser.close()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
-    print("PASS: slow frame, stalled camera polling, protected case link, selected sighting")
+    ffmpeg = shutil.which("ffmpeg")
+    with TemporaryDirectory() as directory:
+        recording = Path(directory) / "synthetic.webm" if ffmpeg else None
+        if recording:
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=blue:s=96x96:d=2",
+                            "-c:v", "libvpx", "-threads", "1", str(recording)], check=True)
+        asyncio.run(main(recording))
+        print("PASS: camera polling recovery, protected case link, redacted case export")
+        print("PASS: matching and playing local replay" if recording else "SKIP: replay playback requires FFmpeg")

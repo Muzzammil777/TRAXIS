@@ -60,7 +60,11 @@ The [Traffic, Cases, and replay checks](docs/operator-guide.md#repeat-the-traffi
 
 With the same fixtures and Playwright set up, run `.\.venv\Scripts\python.exe scripts/check_citizen_locations.py` to check submission, staff review, and camera assignment to a pinned location.
 
-To check camera polling recovery and the alert-to-case handoff without live cameras or a database, install Python Playwright and its Chromium browser. After building, run `npm.cmd --prefix frontend run preview` in one terminal and `python scripts/check_operations_recovery.py` in another. The test intercepts API calls and uses only synthetic records.
+To check camera polling recovery and the alert-to-case handoff without live cameras or a database, install Python Playwright and its Chromium browser. After building, run `npm.cmd --prefix frontend run preview` in one terminal and `python scripts/check_operations_recovery.py` in another. The test intercepts API calls and uses only synthetic records. Install FFmpeg with VP8 encoding to include the local replay playback check. Run `python scripts/check_ocr_scoring.py` for the model-free OCR scoring check.
+
+In Operations or Cases, replay evidence can play a short excerpt from the original local recording. Choose the unchanged file (128 MiB or smaller): TRAXIS checks its fingerprint in the browser, seeks to the sighting, and plays a window up to four seconds before and after it. No media is uploaded. Live streams do not have stored video in this workflow.
+
+Case staff can download a redacted text summary from an open case view. It lists confirmed observations and UTC times without plate data, camera locations, images, or owner details. Review the timestamps before sharing.
 
 ## Repository layout
 

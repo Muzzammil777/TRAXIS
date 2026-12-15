@@ -296,6 +296,7 @@ dl > .ocr { display: block; padding-top: 0; }
 .feed-labels { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; justify-content: end; }
 .feed-status { color: var(--muted); font-size: .8rem; }
 .feed-status.stale, .feed-status.unavailable { color: var(--amber); font-weight: 700; }
+.replay-excerpt { display: block; width: 100%; max-height: 320px; background: #10181b; }
 .camera-preview { background: #10181b; }
 .camera-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: .45rem; padding: .75rem 1rem; color: var(--muted); font-size: .86rem; }
 .camera-stats code { margin-left: .3rem; color: #edf3f5; }

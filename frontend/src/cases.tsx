@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { captureTime, readWithDeadline, request } from './api'
 import { AccessForm } from './operations'
 import { CaseEmail } from './caseEmail'
+import { downloadRedactedCase } from './caseExport'
 import type { CaseEmailData } from './caseEmail'
 import type { Observation } from './trajectory'
 import { CitizenInbox } from './citizenInbox'
@@ -176,6 +177,10 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
               {captureTime(record.last_verified_sighting)}
             </> : 'No confirmed camera sighting yet'}</dd></div>
           </dl>
+          <div>
+            <button type="button" onClick={() => downloadRedactedCase(record)}>Download redacted summary</button>
+            <p>Includes confirmed sighting times, but no plates, locations, images, or owner details.</p>
+          </div>
           <CaseEmail key={record.id} record={record} access={token} viewToken={viewToken} open={openSighting}
             initialSightingId={destination?.id === record.id ? destination.sightingId : undefined}
             report={<dl className="case-summary">

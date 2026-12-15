@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { captureTime, labels, readWithDeadline, request, reviewLabels, timecode } from './api'
 import type { ReviewStatus, Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
+import { ReplayExcerpt } from './replayExcerpt'
 import { AccessForm } from './operations'
 import { PageHeading } from './pageHeading'
 
@@ -190,6 +191,7 @@ export function Incidents({ token, review, unlockReview, openCase }: {
       <EvidenceImage key={`vehicle-${row.id}`} id={row.id} token={token} kind="vehicle" />
       {row.has_plate_crop ? <EvidenceImage key={`plate-${row.id}`} id={row.id} token={token} kind="plate" />
         : <p>No plate crop available.</p>}
+      <ReplayExcerpt row={row} key={row.id} />
       <IncidentMap {...row} />
       <dl>
         <div className="ocr"><dt>Raw OCR</dt><dd>{row.raw_ocr ?? 'Unavailable'}</dd></div>

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { captureTime, labels, timecode } from './api'
 import type { Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
+import { ReplayExcerpt } from './replayExcerpt'
 import type { MapSelection } from './caseMap'
 
 const networkLabels = {
@@ -95,6 +96,7 @@ export function Timeline({ entries, open, token, actions, details, initialSighti
         {selected.has_plate_crop
           ? <EvidenceImage key={`plate-${selected.id}`} id={selected.id} token={token} kind="plate" />
           : <p>No plate crop available.</p>}
+        <ReplayExcerpt row={selected} key={selected.id} />
         <div className="camera-actions">
           <button onClick={() => open(selected.id)}>Open full evidence</button>
           {actions?.(selected)}
