@@ -60,6 +60,8 @@ The [Traffic, Cases, and replay checks](docs/operator-guide.md#repeat-the-traffi
 
 With the same fixtures and Playwright set up, run `.\.venv\Scripts\python.exe scripts/check_citizen_locations.py` to check submission, staff review, and camera assignment to a pinned location.
 
+To check camera polling recovery and the alert-to-case handoff without live cameras or a database, install Python Playwright and its Chromium browser. After building, run `npm.cmd --prefix frontend run preview` in one terminal and `python scripts/check_operations_recovery.py` in another. The test intercepts API calls and uses only synthetic records.
+
 ## Repository layout
 
 | Path | Contents |

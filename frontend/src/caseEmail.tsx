@@ -32,8 +32,8 @@ export type CaseEmailData = {
 const attemptLabels = { pending: 'Pending', submitted: 'Submitted', failed: 'Failed',
   delivered: 'Delivered', suppressed: 'Suppressed' }
 
-export function CaseEmail({ record, access, viewToken, open, onChange, report }: {
-  record: CaseEmailData; access: string; viewToken: string
+export function CaseEmail({ record, access, viewToken, open, onChange, report, initialSightingId }: {
+  record: CaseEmailData; access: string; viewToken: string; initialSightingId?: number
   open: (id: number) => void; onChange: (record: CaseEmailData) => void; report: ReactNode
 }) {
   const [email, setEmail] = useState(record.owner_email ?? '')
@@ -95,7 +95,8 @@ export function CaseEmail({ record, access, viewToken, open, onChange, report }:
 
   return <>
     {error && <p className="notice" role="alert">{error}</p>}
-    <Timeline entries={record.timeline} open={open} token={viewToken} actions={notifyAction} details={report} />
+    <Timeline entries={record.timeline} open={open} token={viewToken} actions={notifyAction} details={report}
+      initialSightingId={initialSightingId} />
     <section className="case-email-section" aria-label="Owner email">
       <h3>Owner email</h3>
       {record.email_verified_at

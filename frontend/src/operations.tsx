@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { labels, localDateTime, request, sightingTime } from './api'
+import { labels, localDateTime, readWithDeadline, request, sightingTime } from './api'
 import type { Sighting } from './api'
 import { CameraRegistration } from './cameraRegistration'
 import type { Point } from './locationPicker'
@@ -64,18 +64,25 @@ export function useCameras(token: string, enabled: boolean) {
   const [cameras, setCameras] = useState<Camera[]>([])
   const [error, setError] = useState('')
   useEffect(() => {
+    if (!token) {
+      setCameras([])
+      setError('')
+    }
     if (!token || !enabled) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
+      let delay = 450
       try {
-        const reply = await request('operations', token, controller.signal)
-        setCameras(await reply.json())
+        const rows = await readWithDeadline<Camera[]>('operations', token, controller.signal, response => response.json())
+        if (controller.signal.aborted) return
+        setCameras(rows)
         setError('')
       } catch {
-        if (!controller.signal.aborted) setError('Camera status is unavailable. Retrying…')
+        delay = 1500
+        if (!controller.signal.aborted) setError('Camera status is unavailable. Showing last available data while retrying…')
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(poll, 450)
+        if (!controller.signal.aborted) timer = setTimeout(poll, delay)
       }
     }
     void poll()
@@ -87,41 +94,53 @@ export function useCameras(token: string, enabled: boolean) {
 function Preview({ camera, token }: { camera: Camera; token: string }) {
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
-  const { id, sequence, has_image: hasImage, run_id: runId } = camera
+  const { id, sequence, has_image: hasImage } = camera
+  const latestSequence = useRef(sequence)
+  useEffect(() => { latestSequence.current = sequence }, [sequence])
   useEffect(() => {
-    if (!hasImage) return
+    if (!hasImage) {
+      setUrl('')
+      setFailed(false)
+      return
+    }
     let timer: ReturnType<typeof setTimeout>
+    let displayedSequence: number | undefined
+    let loaded = false
     const controller = new AbortController()
     async function load() {
+      let delay = 250
+      const requestedSequence = latestSequence.current
       try {
-        const reply = await request(`cameras/${id}/preview`, token, controller.signal)
-        const data = await reply.blob()
-        if (!controller.signal.aborted) {
-          const image = URL.createObjectURL(data)
-          setUrl(image)
+        if (!loaded || requestedSequence !== displayedSequence) {
+          const data = await readWithDeadline(`cameras/${id}/preview`, token, controller.signal, response => response.blob())
+          if (controller.signal.aborted) return
+          setUrl(URL.createObjectURL(data))
           setFailed(false)
+          displayedSequence = requestedSequence
+          loaded = true
         }
       } catch {
-        if (!controller.signal.aborted) {
-          setFailed(true)
-          timer = setTimeout(load, 1000)
-        }
+        delay = 1000
+        if (!controller.signal.aborted) setFailed(true)
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(load, delay)
       }
     }
+    // Keep one fetch in flight even if newer frame numbers arrive.
     void load()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [id, sequence, runId, token, hasImage])
+  }, [id, token, hasImage])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
   return <div className="image-stage vehicle camera-preview">
-    {hasImage && url ? <img src={url} alt={`${camera.name} camera frame`} /> :
+    {hasImage && url && !failed ? <img src={url} alt={`${camera.name} camera frame`} /> :
       <p>{failed ? 'Preview unavailable. Retrying…' : 'Waiting for a camera frame'}</p>}
   </div>
 }
 
-function CameraTile({ camera, token, focus, focused = false }: {
-  camera: Camera; token: string; focus?: () => void; focused?: boolean
+function CameraTile({ camera, token, focus, focused = false, statusUnavailable = false }: {
+  camera: Camera; token: string; focus?: () => void; focused?: boolean; statusUnavailable?: boolean
 }) {
-  const status = camera.status ?? 'waiting'
+  const status = statusUnavailable ? 'stale' : camera.status ?? 'waiting'
   return <section className={focused ? 'panel camera-panel camera-focused' : 'panel camera-panel'} aria-label={camera.name}>
     <div className="panel-heading">
       <div><h2 title={camera.name}>{camera.name}</h2><small title={camera.location}>{camera.location} · Camera #{camera.id}</small></div>
@@ -131,7 +150,7 @@ function CameraTile({ camera, token, focus, focused = false }: {
       </div>
     </div>
     <div className="camera-stage">
-      <Preview camera={camera} token={token} key={camera.revision} />
+      <Preview camera={camera} token={token} key={`${camera.revision}:${camera.run_id ?? ''}`} />
       {focus && <button type="button" className="camera-focus" aria-label={focused ? 'Back to camera grid' : `Focus ${camera.name}`}
         onClick={focus}>{focused ? 'Back to grid' : 'Focus'}</button>}
     </div>
@@ -152,8 +171,9 @@ function RecentSightings({ camera, token, open }: { camera: Camera; token: strin
     let timer: ReturnType<typeof setTimeout>
     async function load() {
       try {
-        const reply = await request(`sightings?camera_id=${camera.id}&limit=8`, token, controller.signal)
-        const data: Sighting[] = await reply.json()
+        const data = await readWithDeadline<Sighting[]>(`sightings?camera_id=${camera.id}&limit=8`, token,
+          controller.signal, response => response.json())
+        if (controller.signal.aborted) return
         setRows(data.sort((a, b) => a.clip_sha256 === b.clip_sha256
           ? b.timestamp_ms - a.timestamp_ms || b.id - a.id
           : (b.captured_at ?? '').localeCompare(a.captured_at ?? '') || b.id - a.id))
@@ -179,8 +199,8 @@ function RecentSightings({ camera, token, open }: { camera: Camera; token: strin
   </div>
 }
 
-export function Operations({ token, cameras, open, incidents }: {
-  token: string; cameras: Camera[]; open: (id: number) => void; incidents: ReactNode
+export function Operations({ token, cameras, open, incidents, statusUnavailable }: {
+  token: string; cameras: Camera[]; open: (id: number) => void; incidents: ReactNode; statusUnavailable: boolean
 }) {
   const [location, setLocation] = useState('')
   const [source, setSource] = useState('')
@@ -209,7 +229,7 @@ export function Operations({ token, cameras, open, incidents }: {
     <div className="page-heading"><h1>Operations</h1></div>
     <section className="panel monitor-bar" aria-label="Camera wall controls">
       <p className="monitor-summary"><strong>{shown.length} {shown.length === 1 ? 'camera' : 'cameras'}</strong>
-        {shown.length > 0 && <><span className="monitor-running">{running} running</span>
+        {shown.length > 0 && !statusUnavailable && <><span className="monitor-running">{running} running</span>
           {offline > 0 && <span className="monitor-offline">{offline} stale or unavailable</span>}</>}
       </p>
       <div className="monitor-controls">
@@ -236,7 +256,7 @@ export function Operations({ token, cameras, open, incidents }: {
     </section>
     <div className="operations-layout"><div>{shown.length ? <>
       <div className={focused ? 'camera-wall camera-wall-focused' : 'camera-wall'}>{shown.map(camera =>
-        <CameraTile key={camera.id} camera={camera} token={token} focused={camera.id === focused?.id}
+        <CameraTile key={camera.id} camera={camera} token={token} focused={camera.id === focused?.id} statusUnavailable={statusUnavailable}
           focus={() => changeView(focused ? null : camera.id)} />)}</div>
       <section className="panel recent">
         <div className="panel-heading"><h2>Recent sightings</h2></div>

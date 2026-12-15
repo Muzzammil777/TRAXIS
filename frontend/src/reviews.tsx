@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { captureTime, labels, request, reviewLabels, timecode } from './api'
+import { captureTime, labels, readWithDeadline, request, reviewLabels, timecode } from './api'
 import type { ReviewStatus, Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
 import { AccessForm } from './operations'
@@ -37,8 +37,8 @@ type Page<T> = { items: T[]; next_before: number | null }
 const CaseMap = lazy(() => import('./caseMap'))
 
 async function incidentPage(status: ReviewStatus, token: string, signal?: AbortSignal, before?: number): Promise<Page<Incident>> {
-  const reply = await request(`incidents?status=${status}${before ? `&before=${before}` : ''}`, token, signal)
-  return reply.json()
+  const path = `incidents?status=${status}${before ? `&before=${before}` : ''}`
+  return readWithDeadline(path, token, signal ?? new AbortController().signal, response => response.json())
 }
 
 function IncidentMap({ id, camera, latitude, longitude }: Sighting) {
@@ -91,8 +91,9 @@ function ReviewActions({ incident, access, submit }: {
   </form>
 }
 
-export function Incidents({ token, review, unlockReview }: {
+export function Incidents({ token, review, unlockReview, openCase }: {
   token: string; review: ReviewAccess | null; unlockReview: (access: string) => Promise<void>
+  openCase: (id: number, sightingId: number) => void
 }) {
   const [filter, setFilter] = useState<ReviewStatus>('pending')
   const [rows, setRows] = useState<Incident[]>([])
@@ -203,6 +204,11 @@ export function Incidents({ token, review, unlockReview }: {
           <div><dt>Decision reason</dt><dd>{incident.decision_reason}</dd></div>
         </>}
       </dl>
+      {incident.status === 'confirmed' && incident.case_id !== null && <div className="camera-actions">
+        <button type="button" onClick={() => {
+          if (incident.case_id !== null) openCase(incident.case_id, row.id)
+        }}>Open case #{incident.case_id}</button>
+      </div>}
       {incident.notification_requested && <p role="status">Owner notification requested. Check its status in Cases.</p>}
       {incident.status === 'pending' && incident.case_open && !incident.verified_email_available &&
         <p className="read-state uncertain">Verified owner email needed.</p>}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { captureTime, request } from './api'
+import { captureTime, readWithDeadline, request } from './api'
 import { AccessForm } from './operations'
 import { CaseEmail } from './caseEmail'
 import type { CaseEmailData } from './caseEmail'
@@ -22,8 +22,9 @@ type CaseRecord = CaseEmailData & {
 
 type CaseSummary = Pick<CaseRecord, 'id' | 'plate' | 'reported_at' | 'last_known_location' | 'closed_at'>
 
-export function Cases({ openSighting, viewToken, token, setToken }: {
+export function Cases({ openSighting, viewToken, token, setToken, destination, clearDestination }: {
   openSighting: (id: number) => void; viewToken: string; token: string; setToken: (value: string) => void
+  destination: { id: number; sightingId: number } | null; clearDestination: () => void
 }) {
   const [records, setRecords] = useState<CaseSummary[]>([])
   const [nextBefore, setNextBefore] = useState<number | null>(null)
@@ -32,8 +33,8 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
   const [busy, setBusy] = useState(false)
 
   async function loadCases(access: string, before?: number, signal?: AbortSignal) {
-    const reply = await request(before ? `cases?before=${before}` : 'cases', access, signal)
-    const page: { items: CaseSummary[]; next_before: number | null } = await reply.json()
+    const page = await readWithDeadline<{ items: CaseSummary[]; next_before: number | null }>(
+      before ? `cases?before=${before}` : 'cases', access, signal ?? new AbortController().signal, response => response.json())
     if (signal?.aborted) return
     setRecords(previous => before ? [...previous, ...page.items] : page.items)
     setNextBefore(page.next_before)
@@ -43,13 +44,21 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
     if (!token) return
     const controller = new AbortController()
     setBusy(true)
-    void loadCases(token, undefined, controller.signal).catch(err => {
-      if (!controller.signal.aborted) setError((err as Error).message)
-    }).finally(() => {
-      if (!controller.signal.aborted) setBusy(false)
+    setError('')
+    async function openLinkedCase() {
+      if (!destination) return
+      const detail = await readWithDeadline<CaseRecord>(`cases/${destination.id}`, token,
+        controller.signal, response => response.json())
+      if (!controller.signal.aborted) setRecord(detail)
+    }
+    void Promise.allSettled([loadCases(token, undefined, controller.signal), openLinkedCase()]).then(results => {
+      if (controller.signal.aborted) return
+      const failed = results.find(result => result.status === 'rejected')
+      if (failed) setError(failed.reason instanceof Error ? failed.reason.message : 'Could not load cases.')
+      setBusy(false)
     })
     return () => controller.abort()
-  }, [token])
+  }, [token, destination])
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
@@ -89,7 +98,7 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
   return <>
     <PageHeading title="Missing vehicle cases">
       {token && <button disabled={busy} onClick={() => {
-        setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
+        clearDestination(); setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
       }}>Lock cases</button>}
     </PageHeading>
     {!token ? <AccessForm label="Case staff access token" purpose="Unlock cases and private owner details for this session." unlock={async access => {
@@ -168,6 +177,7 @@ export function Cases({ openSighting, viewToken, token, setToken }: {
             </> : 'No confirmed camera sighting yet'}</dd></div>
           </dl>
           <CaseEmail key={record.id} record={record} access={token} viewToken={viewToken} open={openSighting}
+            initialSightingId={destination?.id === record.id ? destination.sightingId : undefined}
             report={<dl className="case-summary">
               <div><dt>Vehicle</dt><dd>{record.vehicle_description}</dd></div>
               <div><dt>Reported</dt><dd>{new Date(record.reported_at).toLocaleString()}</dd></div>
