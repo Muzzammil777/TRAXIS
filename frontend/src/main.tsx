@@ -34,6 +34,7 @@ function App() {
   const [showToken, setShowToken] = useState(false)
   const [admin, setAdmin] = useState('')
   const [caseAccess, setCaseAccess] = useState('')
+  const [caseDestination, setCaseDestination] = useState<{ id: number; sightingId: number } | null>(null)
   const [review, setReview] = useState<ReviewAccess | null>(null)
   const session = useRef(0)
   const currentSession = session.current
@@ -103,6 +104,7 @@ function App() {
     setToken('')
     setAdmin('')
     setCaseAccess('')
+    setCaseDestination(null)
     setReview(null)
     setRows([])
     setSelected(null)
@@ -152,6 +154,7 @@ function App() {
         <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
           <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => {
             setError('')
+            if (item !== 'Cases' || tab !== 'Cases') setCaseDestination(null)
             if (item === 'Traffic') setTrafficOpened(true)
             setTab(item)
           }}>{item}</button>)}</nav>
@@ -165,11 +168,13 @@ function App() {
         {error && <p className="notice" role="alert">{error}</p>}
         {(tab === 'Operations' || tab === 'Settings') && cameraState.error &&
           <p className="notice" role="status">{cameraState.error}</p>}
-        {tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} open={id => void openSighting(id)}
-          incidents={<Incidents token={token} review={review} unlockReview={unlockReview} />} />
+        {tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} statusUnavailable={Boolean(cameraState.error)}
+          open={id => void openSighting(id)}
+          incidents={<Incidents token={token} review={review} unlockReview={unlockReview}
+            openCase={(id, sightingId) => { setError(''); setCaseDestination({ id, sightingId }); setTab('Cases') }} />} />
           : tab === 'Settings' ? <Settings token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')}
             admin={admin} setAdmin={value => { if (session.current === currentSession) setAdmin(value) }} />
-          : tab === 'Cases' ? <Cases viewToken={token} openSighting={id => void openSighting(id)}
+          : tab === 'Cases' ? <Cases destination={caseDestination} clearDestination={() => setCaseDestination(null)} viewToken={token} openSighting={id => void openSighting(id)}
             token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />
           : tab === 'Watchlist' ? <Watchlist access={review?.token ?? ''} unlockReview={unlockReview} lockReview={() => setReview(null)} />
           : tab === 'Traffic' ? null

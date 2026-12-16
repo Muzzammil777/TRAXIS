@@ -48,6 +48,31 @@ export async function request(path: string, token: string, signal?: AbortSignal,
   return response
 }
 
+// Bound a polling read through body consumption, not just response headers.
+export async function readWithDeadline<T>(
+  path: string, token: string, signal: AbortSignal, read: (response: Response) => Promise<T>,
+  timeoutMs = 8000,
+): Promise<T> {
+  signal.throwIfAborted()
+  const controller = new AbortController()
+  let timedOut = false
+  const cancel = () => controller.abort(signal.reason)
+  signal.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, timeoutMs)
+  try {
+    const result = await read(await request(path, token, controller.signal))
+    controller.signal.throwIfAborted()
+    return result
+  } catch (err) {
+    signal.throwIfAborted()
+    if (timedOut) throw new Error('The TRAXIS API request timed out.')
+    throw err
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
 export function timecode(ms: number) {
   const seconds = Math.floor(ms / 1000)
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]

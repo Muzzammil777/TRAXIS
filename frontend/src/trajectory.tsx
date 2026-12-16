@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { captureTime, labels, timecode } from './api'
 import type { Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
+import { ReplayExcerpt } from './replayExcerpt'
 import type { MapSelection } from './caseMap'
 
 const networkLabels = {
@@ -24,10 +25,13 @@ function elapsed(seconds: number) {
   return minutes > 0 ? `${minutes} min ${remaining} sec` : `${remaining} sec`
 }
 
-export function Timeline({ entries, open, token, actions, details }: {
+export function Timeline({ entries, open, token, actions, details, initialSightingId }: {
   entries: Observation[]; open: (id: number) => void; token: string; actions?: (row: Observation) => ReactNode; details: ReactNode
+  initialSightingId?: number
 }) {
-  const [selection, setSelection] = useState<MapSelection | null>(null)
+  const [selection, setSelection] = useState<MapSelection | null>(() =>
+    initialSightingId !== undefined && entries.some(row => row.id === initialSightingId)
+      ? { id: initialSightingId, focus: false } : null)
   const timeline = useRef<HTMLOListElement>(null)
   const selectPin = useCallback((id: number) => setSelection({ id, focus: false }), [])
   const selected = entries.find(row => row.id === selection?.id)
@@ -55,7 +59,7 @@ export function Timeline({ entries, open, token, actions, details }: {
       <section className="trajectory-panel">
         <h4>Camera map</h4>
         <Suspense fallback={<p role="status">Loading the map…</p>}>
-          <CaseMap entries={entries} selection={selection ?? (selected ? { id: selected.id, focus: false } : null)}
+          <CaseMap entries={entries} selection={selection?.id === selected?.id ? selection : selected ? { id: selected.id, focus: false } : null}
             select={selectPin} />
         </Suspense>
         {overlap && <p className="timeline-network">Some positions share a marker group. Each numbered pin selects a separate sighting.</p>}
@@ -92,6 +96,7 @@ export function Timeline({ entries, open, token, actions, details }: {
         {selected.has_plate_crop
           ? <EvidenceImage key={`plate-${selected.id}`} id={selected.id} token={token} kind="plate" />
           : <p>No plate crop available.</p>}
+        <ReplayExcerpt row={selected} key={selected.id} />
         <div className="camera-actions">
           <button onClick={() => open(selected.id)}>Open full evidence</button>
           {actions?.(selected)}

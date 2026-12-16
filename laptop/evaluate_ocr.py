@@ -14,6 +14,7 @@ from process_clip import CLIPS, ROOT, clip_digest, load_models
 
 sys.path.insert(0, str(ROOT / "backend"))
 from traxis.observations import plate_key
+from ocr_scoring import load_watchlist, score
 
 
 def load_labels(manifest):
@@ -72,54 +73,20 @@ def run_clip(clip, models, rate):
     return results
 
 
-def score(labels, detections):
-    # Pair by observed time only. OCR text plays no role in choosing a detection.
-    unused = set(range(len(detections)))
-    outcomes = []
-    for label in labels:
-        ranked = []
-        for index in unused:
-            found = detections[index]
-            overlap = min(found["end"] + 1, label["end_ms"]) - max(found["start"], label["start_ms"])
-            if overlap > 0:
-                ranked.append((overlap, -index, index))
-        index = max(ranked)[2] if ranked else None
-        match = detections[index] if index is not None else None
-        if index is not None:
-            unused.remove(index)
-        expected = plate_key(label["plate"])
-        if expected is None:
-            result = "labelled_unreadable"
-        elif match is None:
-            result = "missed_passage"
-        elif expected == plate_key(match["text"]):
-            result = "exact_full_plate"
-        elif match["crop"] is False:
-            result = "plate_not_detected"
-        elif not plate_key(match["text"]):
-            result = "ocr_unreadable"
-        else:
-            result = "wrong_plate"
-        outcomes.append({"lighting": label["lighting"], "start_ms": label["start_ms"],
-                         "end_ms": label["end_ms"], "result": result,
-                         "classification": match["classification"] if match else None,
-                         "detected": match is not None})
-    return outcomes, len(unused)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("labels", nargs="?", type=Path, help="Private JSON manifest of held-out recordings")
     parser.add_argument("--hardware", help="CPU or laptop model and accelerator in use")
     parser.add_argument("--smoke", action="store_true", help="Run the development clip offline without calculating accuracy")
+    parser.add_argument("--watchlist", type=Path, help="Private JSON list for offline candidate scoring only")
     parser.add_argument("--sample-hz", type=float, default=1)
     args = parser.parse_args()
     if not .2 <= args.sample_hz <= 5:
         parser.error("Choose a sample rate from 0.2 to 5 Hz.")
     cv2.setNumThreads(1)
     if args.smoke:
-        if args.labels:
-            parser.error("Omit the manifest for a development smoke check.")
+        if args.labels or args.watchlist:
+            parser.error("Omit the manifest and watchlist for a development smoke check.")
         clip = (CLIPS / "first.mp4").resolve()
         if not clip.is_file():
             parser.error("Place first.mp4 in data/clips for the smoke check.")
@@ -135,26 +102,37 @@ def main():
         parser.error("Provide a private labels manifest and --hardware for evaluation.")
     try:
         groups = load_labels(args.labels)
+        watchlist = load_watchlist(args.watchlist) if args.watchlist else None
     except (ValueError, TypeError, AttributeError, KeyError, OSError) as error:
         parser.error(str(error))
     models = load_models()
     observations = []
     extras = 0
+    candidates = Counter()
     for clip, labels in groups.items():
-        rows, extra = score(labels, run_clip(clip, models, args.sample_hz))
+        rows, extra, counts = score(labels, run_clip(clip, models, args.sample_hz), watchlist)
+        candidates.update(counts)
         observations.extend(dict(row, clip=clip.name) for row in rows)
         extras += extra
     exact = sum(row["result"] == "exact_full_plate" for row in observations)
     unreadable = sum(row["result"] == "labelled_unreadable" for row in observations)
     readable = len(observations) - unreadable
-    print(json.dumps({
+    exact_readable = sum(row["result"] == "exact_full_plate" and row["classification"] == "readable"
+                         for row in observations)
+    report = {
         "hardware": args.hardware, "os": platform.platform(), "source": "REPLAY", "sample_hz": args.sample_hz,
         "labelled_clips": len(groups), "labelled_passages": len(observations), "exact_full_plates": exact,
-        "exact_marked_readable": sum(row["result"] == "exact_full_plate" and row["classification"] == "readable"
-                                      for row in observations),
+        "exact_marked_readable": exact_readable,
         "labelled_readable_passages": readable, "exact_rate": exact / readable if readable else None,
+        "exact_readable_rate": exact_readable / readable if readable else None,
         "labelled_unreadable_passages": unreadable, "unmatched_detections": extras, "results": observations,
-    }, indent=2))
+    }
+    if watchlist is not None:
+        report["offline_watchlist_candidates"] = {
+            "counts": candidates,
+            "scope": "Eligible OCR text only; no active-window, retirement, incident, or notification evaluation.",
+        }
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

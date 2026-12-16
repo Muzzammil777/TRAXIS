@@ -448,6 +448,8 @@ Get-Content $traxisOcrReport
 
 The evaluator uses the same replay reader, detector, OCR and passage grouping as Operations. It matches detections to labels by time overlap. Accuracy is exact full-plate reads divided by all labelled readable passages, including missed detections. The report separates human-labelled unreadable passages, uncertain exact reads, unmatched detections and failure types. `first.mp4` is a development clip and is excluded.
 
+For an optional offline watchlist check, save a private file such as `data/clips/heldout-watchlist.json` containing a JSON list of test plate strings (for example, `["DEMO1234", "DEMO5678"]`). Add `--watchlist data/clips/heldout-watchlist.json` to the evaluator command. The report separates correct candidates, wrong matches disproved by a readable label, candidates with unreadable labels, and candidates outside labelled windows. It also reports the exact plate rate when the model marked the read readable. These figures do not measure live alerts: the local check does not evaluate watchlist activation dates, retirement, alert handling or email. No plate strings are included in the score report. Keep the footage, labels and watchlist out of Git.
+
 ### Advanced features
 
 | Feature | Status |
