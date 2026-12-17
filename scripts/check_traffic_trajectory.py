@@ -199,11 +199,22 @@ def check_ui(page, cases, sightings, output):
     page.get_by_role("button", name="Search", exact=True).click()
     plate_map = page.get_by_role("region", name="Plate sighting map")
     expect(plate_map.get_by_text("4 min 2 sec since pin 1", exact=True)).to_be_visible()
-    expect(plate_map.get_by_role("figure", name="Recorded camera positions").get_by_role("status")).to_have_count(0, timeout=20000)
+    map_figure = plate_map.get_by_role("figure", name="Recorded camera positions")
+    expect(map_figure.get_by_role("button", name="Sighting 2: Camera B")).to_be_visible()
+    expect(map_figure.get_by_role("status")).to_have_count(0, timeout=20000)
     plate_map.get_by_role("button", name="Sighting 1: Camera A", exact=True).click()
     plate_map.get_by_role("button", name="Sighting 2: Camera B", exact=True).click()
-    if output:
-        plate_map.screenshot(path=output / "plate-map.png")
+    screenshot = plate_map.screenshot(path=output / "plate-map.png" if output else None)
+    # The fixture basemap has a single background color, so teal pixels inside
+    # the middle of the canvas confirm that the connection actually rendered.
+    image = Image.open(BytesIO(screenshot)).convert("RGB")
+    canvas = map_figure.bounding_box()
+    region = plate_map.bounding_box()
+    left = canvas["x"] - region["x"]
+    top = canvas["y"] - region["y"]
+    center = image.crop((int(left + canvas["width"] * .4), int(top + canvas["height"] * .25),
+                         int(left + canvas["width"] * .6), int(top + canvas["height"] * .75)))
+    assert any(g > 120 and b > 110 and r < 45 for r, g, b in center.getdata()), "Map connection is missing"
     plate_map.get_by_role("button", name=f"Open sighting #{sightings[1]}").click()
     expect(page.get_by_role("region", name="Selected vehicle").get_by_role("heading", name="Camera B")).to_be_visible()
     page.get_by_role("button", name="Back to Plate search").click()
