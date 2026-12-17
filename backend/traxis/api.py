@@ -75,6 +75,7 @@ async def lifespan(app: FastAPI):
         app.state.store = store
         app.state.readiness = Readiness(engine, store)
         app.state.preview_lock = Lock()
+        app.state.worker_check_in = None
         app.state.previews = {}
         app.state.camera_revisions = {}
         app.state.camera_tests = {}

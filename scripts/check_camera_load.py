@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -85,7 +86,7 @@ def ready(client, ids, worker, log):
     until = monotonic() + 120
     while monotonic() < until and worker.poll() is None:
         rows = {row["id"]: row for row in get(client, "operations", "view")}
-        if all(rows[key].get("processed", 0) >= 2 for key in ids):
+        if all(rows[key]["status"] == "running" and rows[key].get("processed", 0) >= 2 for key in ids):
             return
         sleep(.5)
     raise RuntimeError(f"Camera worker did not start all feeds. See {log}.")
@@ -98,7 +99,7 @@ def interrupt_check(client, ids, disconnected):
         until = monotonic() + 18
         while monotonic() < until:
             rows = {row["id"]: row for row in get(client, "operations", "view")}
-            if (rows[ids[0]]["status"] == "stale" and
+            if (rows[ids[0]]["status"] == "stale" and rows[ids[0]].get("reason") == "no_frame" and
                 all(rows[key]["sequence"] > start[key]["sequence"] and
                     rows[key]["processed"] > start[key]["processed"] for key in ids[1:])):
                 break
@@ -112,7 +113,7 @@ def interrupt_check(client, ids, disconnected):
     while monotonic() - restored < 18:
         rows = {row["id"]: row for row in get(client, "operations", "view")}
         camera = rows[ids[0]]
-        if camera["status"] == "running" and camera["processed"] > interrupted["processed"]:
+        if camera["status"] == "running" and not camera.get("reason") and camera["processed"] > interrupted["processed"]:
             assert camera["run_id"] == start[ids[0]]["run_id"]
             return round(monotonic() - restored, 2)
         sleep(.35)
@@ -130,7 +131,9 @@ def main():
     clip = (clip_dir / args.clip).resolve()
     if not clip.is_relative_to(clip_dir) or not clip.is_file() or min(args.two_seconds, args.four_seconds) < 1:
         parser.error("Supply a clip under data/clips and positive run durations.")
-    python = ROOT / ".venv-models/Scripts/python.exe"
+    python = ROOT / (".venv-models/Scripts/python.exe" if os.name == "nt" else ".venv-models/bin/python")
+    if not python.is_file():
+        parser.error(f"Install the laptop dependencies in {python.parent.parent}.")
     log = args.output.with_suffix(".worker.log")
     port = "8004"
     url = f"http://127.0.0.1:{port}"
@@ -155,19 +158,19 @@ def main():
                             for camera in active[len(reports) * 2:]:
                                 post(client, f"cameras/{camera}/mode", "admin", {"mode": "running"})
                             ready(client, active, worker, log)
+                            worker_status = get(client, "worker-status", "admin")
+                            assert worker_status["status"] == "connected" and worker_status["queued_uploads"] >= 0
                             print(f"Measuring {len(active)} simulated MJPEG feeds for {seconds} seconds.", flush=True)
                             result = measure(client, auth("view"), active, seconds)
                             result["source_mode"] = "SIMULATION, locally served looping clip over MJPEG"
-                            result["continuous"] = not result["api_poll_errors"] and all(
-                                set(row["statuses"]) == {"running"} for row in result["cameras"])
                             reports.append(result)
                             args.output.write_text(json.dumps(reports, indent=2) + "\n", encoding="utf-8")
-                            assert all(row["processed"] > 0 and row["last_status"] == "running"
-                                       for row in result["cameras"]), result
                             result["reconnect_s"] = interrupt_check(client, active, disconnected)
                             args.output.write_text(json.dumps(reports, indent=2) + "\n", encoding="utf-8")
                             print(json.dumps(result), flush=True)
                         assert get(client, "sightings", "view")[0]["id"] > 1
+                        if not all(result["continuous"] and result["reconnect_s"] <= 10 for result in reports):
+                            raise SystemExit(f"One or more measurement windows failed continuity. See {args.output}.")
                 finally:
                     stop_process(worker)
 

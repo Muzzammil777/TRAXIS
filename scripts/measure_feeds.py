@@ -25,7 +25,9 @@ def measure(client, headers, camera_ids, seconds):
             response = client.get("operations", headers=headers)
             response.raise_for_status()
             rows = {row["id"]: row for row in response.json()}
-        except httpx.RequestError:
+        except httpx.HTTPError as failure:
+            if isinstance(failure, httpx.HTTPStatusError) and failure.response.status_code < 500:
+                raise
             errors += 1
             rows = {}
         for key, summary in data.items():
@@ -71,7 +73,11 @@ def measure(client, headers, camera_ids, seconds):
                            mean_queue_delay_ms=round(max(0, total_delay) / summary["processed"], 1)
                            if summary["processed"] else None,
                            mean_preview_frame_age_ms=round(mean(ages), 1) if ages else None))
-    return {"started_at": start_at, "duration_s": round(elapsed, 2), "api_poll_errors": errors, "cameras": report}
+    continuous = errors == 0 and all(
+        camera["processed"] > 0 and set(camera["statuses"]) == {"running"} for camera in report
+    )
+    return {"started_at": start_at, "duration_s": round(elapsed, 2), "api_poll_errors": errors,
+            "continuous": continuous, "cameras": report}
 
 
 def main():
@@ -79,6 +85,8 @@ def main():
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--camera-id", type=int, action="append", required=True)
     parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--require-continuous", action="store_true",
+                        help="Exit with status 1 if a feed stops running or processing, or API polling fails")
     args = parser.parse_args()
     if args.seconds < 1 or len(set(args.camera_id)) != len(args.camera_id):
         parser.error("Use a positive duration and distinct camera IDs.")
@@ -91,7 +99,10 @@ def main():
     if not token:
         parser.error("Set TRAXIS_VIEW_TOKEN.")
     with httpx.Client(base_url=args.api.rstrip("/") + "/api/", timeout=4) as client:
-        print(json.dumps(measure(client, {"Authorization": f"Bearer {token}"}, args.camera_id, args.seconds), indent=2))
+        report = measure(client, {"Authorization": f"Bearer {token}"}, args.camera_id, args.seconds)
+    print(json.dumps(report, indent=2))
+    if args.require_continuous and not report["continuous"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

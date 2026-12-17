@@ -30,7 +30,8 @@ def check(browser, mobile):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     held, failures = {}, set()
-    data = {"ready": {"build": "local", "status": "ready"}, "sightings": [ROW], "operations": [CAMERA], "operations/locations": [],
+    data = {"worker-status": {"status": "connected", "last_seen_at": None, "queued_uploads": 2, "rejected_uploads": 0},
+            "ready": {"build": "local", "status": "ready"}, "sightings": [ROW], "operations": [CAMERA], "operations/locations": [],
             "incidents": EMPTY, "traffic": REPORT, "traffic/sightings": dict(EMPTY, items=[ROW]),
             "cameras/1/preview": IMAGE, "sightings/1/evidence/vehicle": IMAGE,
             "cases": dict(EMPTY, items=[CASE]), "cases/1": CASE, "citizen-reports": EMPTY,
@@ -211,6 +212,7 @@ def check(browser, mobile):
     unlock()
     release("cameras")
     expect(page.get_by_text("No cameras configured.", exact=True)).to_be_visible()
+    expect(page.get_by_text("2 queued · 0 rejected")).to_be_visible()
     page.get_by_label("Location name", exact=True).fill("Test campus")
     button("Add location").click()
     expect(page.locator('[data-tone="success"]')).to_be_visible()

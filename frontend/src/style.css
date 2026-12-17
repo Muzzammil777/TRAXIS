@@ -547,3 +547,4 @@ a { color: var(--teal); }
 }
 .system-health { margin-bottom: 1rem; }
 .system-health dd { overflow-wrap: anywhere; }
+.feed-reason { padding: .55rem .8rem; color: var(--amber); font-size: .85rem; }

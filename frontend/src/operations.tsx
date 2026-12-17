@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { labels, localDateTime, readJson, readWithDeadline, request, sightingTime } from './api'
 import type { Sighting } from './api'
-import { SystemHealth } from './systemHealth'
+import { SystemHealth, workerLabels } from './systemHealth'
 import { CameraRegistration } from './cameraRegistration'
 import type { Point } from './locationPicker'
 import { PageHeading } from './pageHeading'
@@ -28,6 +28,10 @@ type Camera = {
   has_image?: boolean
   frame_at?: string | null
   frame_age_ms?: number | null
+  worker_status?: string
+  reason?: keyof typeof feedReasons | null
+  malformed_frames?: number
+  reconnects?: number
   rate_hz?: number
   mean_delay_ms?: number | null
   processed?: number
@@ -36,6 +40,14 @@ type Camera = {
 
 type Location = { id: number; name: string }
 type CameraLink = { from_camera_id: number; to_camera_id: number; from_camera: string; to_camera: string }
+const feedReasons = {
+  invalid_source: 'Check the stream address or laptop source alias.',
+  unreachable: 'The laptop could not reach the camera.',
+  unauthorized: 'The camera rejected the stream credentials.',
+  no_frame: 'The stream stopped delivering new MJPEG frames.',
+  replay_unavailable: 'The laptop could not open or decode the replay.',
+  preview_timeout: 'The worker stopped sending previews.',
+}
 const states = {
   stopped: 'Stopped', connecting: 'Connecting', running: 'Running', waiting: 'Waiting for laptop',
   tested: 'Frame received', ended: 'ENDED', stale: 'STALE', unavailable: 'Unavailable',
@@ -162,6 +174,7 @@ function CameraTile({ camera, token, focus, focused = false, statusUnavailable =
       {focus && <button type="button" className="camera-focus" aria-label={focused ? 'Back to camera grid' : `Focus ${camera.name}`}
         onClick={focus}>{focused ? 'Back to grid' : 'Focus'}</button>}
     </div>
+    {camera.reason && <p className="feed-reason">{feedReasons[camera.reason]}</p>}
     <div className="camera-stats">
       <span>Last frame <code>{camera.frame_at ? new Date(camera.frame_at).toLocaleTimeString() : '—'}</code></span>
       <span>Frame age <code>{camera.frame_age_ms != null ? `${(camera.frame_age_ms / 1000).toFixed(1)} s` : '—'}</code></span>
@@ -241,6 +254,8 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
         {shown.length > 0 && !statusUnavailable && <><span className="monitor-running">{running} running</span>
           {offline > 0 && <span className="monitor-offline">{offline} stale or unavailable</span>}</>}
       </p>
+      {cameras[0]?.worker_status && !statusUnavailable &&
+        <small>Worker · {workerLabels[cameras[0].worker_status]}</small>}
       <div className="monitor-controls">
         <label className="location-filter">Locations <select value={location} onChange={event => {
           setLocation(event.target.value)
@@ -358,7 +373,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
       await readJson('locations', role)
       setAdmin(role)
     }} /> : <>
-      <SystemHealth />
+      <SystemHealth admin={admin} />
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}
       {error && <Feedback retry={!ready ? () => {
         setError(''); setAttempt(value => value + 1)
@@ -455,6 +470,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
               <CameraTile statusUnavailable={statusUnavailable} camera={live ? { ...live, name: config.name, location: config.location } : config} token={token} />
               <div className="camera-control-body">
                 <p>{config.source_ref}</p>
+                {live && <small>Reconnects {live.reconnects ?? '—'} · Malformed frames {live.malformed_frames ?? '—'} · Dropped samples {live.dropped ?? '—'}</small>}
                 <details className="panel camera-details">
                   <summary>Edit camera</summary>
                   <form className="control-form" aria-label="Camera details" onSubmit={event => {
