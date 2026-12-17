@@ -137,6 +137,7 @@ def private_json(value, status_code=200):
 def camera_data(camera, location, *, agent=False):
     data = {"id": camera.id, "name": camera.name, "location_id": camera.location_id,
             "location": location, "source_type": camera.source_type, "sample_hz": camera.sample_hz,
+            "needs_recording_time": camera.source_type == "replay" and camera.recording_started_at is None,
             "mode": camera.mode, "revision": camera.revision}
     if agent:
         data["source_ref"] = camera.source_ref
@@ -418,10 +419,19 @@ def case_data(row):
 
 
 @router.get("/cases", dependencies=[Depends(can_manage_cases)])
-def list_cases(request: Request, before: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None):
+def list_cases(request: Request, status: Literal["all", "open", "closed"] = "all",
+               plate: Annotated[str | None, Query(max_length=32)] = None,
+               before: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None):
     page_size = 50
     query = select(MissingCase.id, MissingCase.plate, MissingCase.reported_at,
                    MissingCase.last_known_location, MissingCase.closed_at).order_by(MissingCase.id.desc()).limit(page_size + 1)
+    if status != "all":
+        query = query.where(MissingCase.closed_at.is_(None) if status == "open" else MissingCase.closed_at.is_not(None))
+    if plate:
+        key = plate_key(plate)
+        if not key:
+            raise HTTPException(422, "Check the registration plate.")
+        query = query.join(WatchlistEntry, WatchlistEntry.case_id == MissingCase.id).where(WatchlistEntry.plate_key == key)
     if before is not None:
         query = query.where(MissingCase.id < before)
     with Session(request.app.state.engine) as session:

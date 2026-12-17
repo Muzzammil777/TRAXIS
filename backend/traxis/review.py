@@ -140,7 +140,7 @@ def incident_data(row, category, case_id, sighting, closed_at, email_verified_at
         "id": row.id, "category": category, "case_id": case_id, "watchlist_reason": row.watchlist_reason,
         "status": row.status, "reviewer": row.reviewer, "decision_reason": row.decision_reason,
         "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
-        "sighting": sighting_data(sighting),
+        "sighting": sighting_data(sighting), "received_at": sighting.created_at.isoformat(),
         "case_open": case_id is not None and closed_at is None,
         "verified_email_available": case_id is not None and email_verified_at is not None,
         "notification_requested": notification_id is not None,

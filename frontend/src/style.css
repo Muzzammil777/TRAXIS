@@ -565,3 +565,19 @@ a { color: var(--teal); }
 .corrections { margin-top: 1rem; overflow-wrap: anywhere; }
 .corrections summary { cursor: pointer; color: var(--teal); }
 .corrections form { padding: .8rem 0; }
+
+.traffic-compare { flex: 1 1 100%; display: grid; gap: .65rem; }
+.traffic-compare small, .activity p, .incident-list small { color: var(--muted); font-size: .84rem; }
+button.volume-row { width: 100%; text-align: left; background: transparent; border-color: transparent; }
+button.volume-row:hover { border-color: var(--teal); }
+.case-filters { padding: .8rem; border-bottom: 1px solid var(--line); }
+.citizen-report-review summary small { display: block; margin-top: .35rem; color: var(--muted); }
+dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-height: 80dvh; overflow: auto; color: inherit; background: #10212c; }
+.activity::backdrop { background: rgb(1 10 18 / 75%); }
+.activity p, .activity ul { margin-block: .9rem; }
+.activity li { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: space-between; padding-block: .6rem; border-block-end: 1px solid var(--line); }
+@media (min-width: 1200px) {
+  .operations-layout .camera-wall[data-columns="3"]:not(.camera-wall-focused) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .operations-layout .camera-wall[data-columns="1"] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1199px) { .monitor-controls .wall-columns { display: none; } }

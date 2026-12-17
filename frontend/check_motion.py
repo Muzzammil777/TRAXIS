@@ -142,6 +142,13 @@ def check(browser, mobile):
     expect(page.locator('.feedback [role="status"]')).to_have_count(1)
     button("Dismiss notification").click()
     expect(page.locator(".feedback")).to_have_count(0)
+    button("Activity").click()
+    activity = page.get_by_role("dialog", name="Workspace activity")
+    expect(activity.get_by_text("Sightings · Info", exact=True)).to_have_count(1)
+    button("Clear activity").click()
+    expect(activity.get_by_text("No recent updates.")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(button("Activity")).to_be_focused()
     held["sightings"] = []
     button("Refresh").click()
     expect(button("Loading…")).to_be_visible()

@@ -1,5 +1,5 @@
 import { Corrections } from './corrections'
-import { Feedback } from './feedback'
+import { Feedback, Activity, ActivityContext } from './feedback'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -172,9 +172,10 @@ function App() {
             if (item === 'Traffic') setTrafficOpened(true)
             setTab(item)
           }}>{item}</button>)}</nav>
+        <Activity />
         <button className="workspace-lock" onClick={lock} disabled={busy}>Lock workspace</button>
       </header>
-      <main>
+      <main><ActivityContext.Provider value={tab}>
         {tab === 'Sightings' && <PageHeading title="Recorded sightings">
           {fromSearch && <button onClick={() => {
             setTab('Plate search')
@@ -266,7 +267,7 @@ function App() {
         {trafficOpened && <div hidden={tab !== 'Traffic'}>
           <Traffic token={token} open={id => void openSighting(id, true)} />
         </div>}
-      </main>
+      </ActivityContext.Provider></main>
     </div>
   )
 }

@@ -75,7 +75,8 @@ export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseO
     {open && !rows && !error && <Skeleton label="reports" />}
     {!error && rows?.length === 0 && <p>No reports awaiting review.</p>}
     {rows?.map(row => <details className="citizen-report-review" key={row.id}>
-      <summary><strong>{row.plate}</strong> · {row.last_known_location}</summary>
+      <summary><strong>{row.plate}</strong> · {row.last_known_location}
+        <small>Received {new Date(row.submitted_at).toLocaleString()}</small></summary>
       <dl className="case-summary">
         <div><dt>Reference</dt><dd className="report-reference">{row.receipt}</dd></div>
         <div><dt>Vehicle</dt><dd>{row.vehicle_description}</dd></div>

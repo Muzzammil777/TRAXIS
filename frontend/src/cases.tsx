@@ -37,10 +37,15 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(Boolean(token))
 
-  async function loadCases(access: string, before?: number, signal?: AbortSignal) {
+  const [filters, setFilters] = useState('')
+
+  async function loadCases(access: string, before?: number, signal?: AbortSignal, criteria = filters) {
+    const params = new URLSearchParams(criteria)
+    if (before) params.set('before', String(before))
     const page = await readWithDeadline<{ items: CaseSummary[]; next_before: number | null }>(
-      before ? `cases?before=${before}` : 'cases', access, signal ?? new AbortController().signal, response => response.json())
+      params.size ? `cases?${params}` : 'cases', access, signal ?? new AbortController().signal, response => response.json())
     if (signal?.aborted) return
+    setFilters(criteria)
     setRecords(previous => before ? [...previous, ...page.items] : page.items)
     setReady(true)
     setNextBefore(page.next_before)
@@ -95,7 +100,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
       })
       const created: CaseRecord = await reply.json()
       const { id, plate, reported_at, last_known_location, closed_at } = created
-      setRecords(previous => [{ id, plate, reported_at, last_known_location, closed_at }, ...previous])
+      if (!filters) setRecords(previous => [{ id, plate, reported_at, last_known_location, closed_at }, ...previous])
       setRecord(created)
       setCreatedId(created.id)
       element.reset()
@@ -105,7 +110,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
   return <>
     <PageHeading title="Missing vehicle cases">
       {token && <button disabled={busy} onClick={() => {
-        setReady(false); setCreatedId(null)
+        setReady(false); setCreatedId(null); setFilters('')
         clearDestination(); setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
       }}>Lock cases</button>}
     </PageHeading>
@@ -126,6 +131,22 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
           <div className="panel-heading"><h2>Saved cases</h2>
             <button disabled={busy} onClick={() => void perform(() => loadCases(token))}>Refresh</button>
           </div>
+          <form className="control-form case-filters" onSubmit={event => {
+            event.preventDefault()
+            const fields = new FormData(event.currentTarget)
+            const params = new URLSearchParams()
+            const plate = String(fields.get('plate') ?? '').trim()
+            if (plate) params.set('plate', plate)
+            if (fields.get('status')) params.set('status', String(fields.get('status')))
+            void perform(() => loadCases(token, undefined, undefined, params.toString()))
+          }}>
+            <label>Filter by plate<input name="plate" maxLength={32} /></label>
+            <label>Case status<select name="status"><option value="">All cases</option>
+              <option value="open">Open</option><option value="closed">Closed</option></select></label>
+            <button disabled={busy}>Filter cases</button>
+            {filters && <button type="reset" disabled={busy} onClick={() =>
+              void perform(() => loadCases(token, undefined, undefined, ''))}>Clear filters</button>}
+          </form>
           {!ready && busy && !records.length ? <Skeleton label="cases" /> : records.length ? <ul>
             {records.map(item => <li key={item.id}>
               <button className="sighting case-row" aria-pressed={record?.id === item.id} disabled={busy}
@@ -135,7 +156,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
                 <time dateTime={item.reported_at}>{new Date(item.reported_at).toLocaleString()}</time>
               </button>
             </li>)}
-          </ul> : ready && !error && <p className="empty">No cases have been opened yet.</p>}
+          </ul> : ready && !error && <p className="empty">{filters ? 'No matching cases.' : 'No cases have been opened yet.'}</p>}
           {nextBefore !== null && <button className="more" disabled={busy}
             onClick={() => void perform(() => loadCases(token, nextBefore))}>Load older cases</button>}
         </section>

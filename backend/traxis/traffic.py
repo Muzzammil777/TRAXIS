@@ -61,7 +61,7 @@ def traffic(request: Request, start: AwareDatetime, end: AwareDatetime, mode: Mo
     while hour < end:
         volume.append({"hour": hour.isoformat(), "passages": hourly.get(hour, 0)})
         hour += HOUR
-    health = [{key: row.get(key) for key in ("id", "name", "source_type", "status", "frame_at")}
+    health = [{key: row.get(key) for key in ("id", "name", "source_type", "status", "frame_at", "needs_recording_time")}
               for row in camera_health(state)]
     counted = {row["id"] for row in cameras}
     for row in health:

@@ -13,6 +13,7 @@ import { PageHeading } from './pageHeading'
 type Category = 'missing' | 'flagged'
 const categories = { missing: 'Reported missing', flagged: 'Flagged for operator review' }
 type Incident = {
+  received_at?: string
   id: number
   category: Category
   case_id: number | null
@@ -138,6 +139,9 @@ export function Incidents({ token, review, unlockReview, openCase }: {
 
   const incident = selected?.status === 'pending' ? (rows.find(item => item.id === selected.id) ?? selected) : selected
   const row = incident?.sighting
+  // Priority changes presentation only. Keep the server cursor and new-alert detection in ID order.
+  const queue = filter === 'pending' ? [...rows].sort((a, b) =>
+    Number(b.category === 'missing') - Number(a.category === 'missing')) : rows
   return <aside className="panel incident-panel" aria-label="Incidents">
     <div className="panel-heading"><h2>Incidents</h2>
       <select aria-label="Incident status" value={filter} disabled={loadingOlder} onChange={event => {
@@ -169,13 +173,15 @@ export function Incidents({ token, review, unlockReview, openCase }: {
       </div>
     </section>, document.body)}
     {error && <Feedback tone={older ? 'error' : 'warning'}>{error}{!older && ' Retrying incident updates…'}</Feedback>}
-    {rows.length ? <ul className="incident-list">{rows.map(item =>
+    {rows.length ? <ul className="incident-list">{queue.map(item =>
       <li key={item.id}><button aria-pressed={selected?.id === item.id} onClick={() => {
         setSelected(item)
         if (newestAlert?.id === item.id) setNewestAlert(null)
       }}>
         <strong>{item.sighting.normalized_plate ?? item.sighting.raw_ocr}</strong>
         <span>{item.sighting.camera} · {categories[item.category]}</span>
+        {filter === 'pending' && item.received_at &&
+          <small>Received {Math.max(0, Math.floor((Date.now() - Date.parse(item.received_at)) / 60000))} min ago</small>}
         <span className="incident-list-time">{item.sighting.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(item.sighting)}</span>
       </button></li>)}</ul> : pendingReady && !error && filter !== 'pending' && <p className="empty">No {filter} incidents.</p>}
     {next !== null && <button className="more" disabled={loadingOlder} onClick={async () => {

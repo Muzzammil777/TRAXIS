@@ -6,7 +6,7 @@ import type { Sighting } from './api'
 import { PageHeading } from './pageHeading'
 
 type Counts = { passages: number; distinct_readable: number; unreadable: number; uncertain: number }
-type Health = { id: number; name: string; source_type: string; status: string; frame_at: string | null }
+type Health = { needs_recording_time?: boolean; id: number; name: string; source_type: string; status: string; frame_at: string | null }
 type CameraTotal = Counts & { id: number | null; name: string }
 type TrafficReport = {
   totals: Counts
@@ -38,6 +38,65 @@ function windowParams(filter: ReturnType<typeof recentWindow>) {
   return new URLSearchParams({
     start: new Date(filter.start).toISOString(), end: new Date(filter.end).toISOString(), mode: filter.mode,
   })
+}
+
+function exportTotals(report: TrafficReport, window: ReturnType<typeof recentWindow>) {
+  const mode = window.mode
+  const from = new Date(window.start).toISOString()
+  const to = new Date(window.end).toISOString()
+  const values = (row: Counts) => counts.map(([key]) => row[key])
+  const lines = [
+    ['source', 'from_utc', 'to_utc', 'group', 'camera', ...counts.map(([key]) => key)],
+    [mode, from, to, 'total', '', ...values(report.totals)],
+    ...report.cameras.map(row => [mode, from, to, 'camera', row.name, ...values(row)]),
+    ...report.hourly.map(row => [mode,
+      new Date(Math.max(Date.parse(from), Date.parse(row.hour))).toISOString(),
+      new Date(Math.min(Date.parse(to), Date.parse(row.hour) + 3600000)).toISOString(),
+      'hour', '', row.passages, '', '', '']),
+  ]
+  const cell = (value: number | string) => {
+    const text = String(value).replace(/[\r\n\t]/g, ' ')
+    return '"' + (/^\s*[=+@-]/.test(text) ? "'" : '') + text.replaceAll('"', '""') + '"'
+  }
+  const csv = lines.map(row => row.map(cell).join(',')).join('\r\n')
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  link.download = 'traxis-traffic-' + from.slice(0, 10) + '.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+function Comparison({ filter, token, totals }: {
+  filter: ReturnType<typeof recentWindow>; token: string; totals: Counts
+}) {
+  const [previous, setPrevious] = useState<Counts>()
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const to = Date.parse(filter.start)
+  const from = to - (Date.parse(filter.end) - to)
+  useEffect(() => {
+    if (!attempt) return
+    const controller = new AbortController()
+    const params = new URLSearchParams({
+      start: new Date(from).toISOString(), end: new Date(to).toISOString(), mode: filter.mode,
+    })
+    setFailure('')
+    readJson<TrafficReport>(`traffic?${params}`, token, controller.signal)
+      .then(row => { if (!controller.signal.aborted) setPrevious(row.totals) })
+      .catch(err => { if (!controller.signal.aborted) setFailure(err.message) })
+    return () => controller.abort()
+  }, [attempt, from, to, filter.mode, token])
+  if (failure) return <Feedback retry={() => setAttempt(n => n + 1)}>{failure}</Feedback>
+  if (!attempt) return <button onClick={() => setAttempt(1)}>Compare previous period</button>
+  return previous ? <div className="traffic-compare" role="status">
+    <p>Previous period · {new Date(from).toLocaleString()} – {new Date(to).toLocaleString()}</p>
+    <dl className="traffic-totals">{counts.map(([key, label]) => {
+      const delta = totals[key] - previous[key]
+      return <div key={key}><dt>Previous {label.toLowerCase()}</dt>
+        <dd>{previous[key]} <small>({delta > 0 ? '+' : ''}{delta} change)</small></dd></div>
+    })}</dl>
+    <button onClick={() => { setPrevious(undefined); setAttempt(0) }}>Hide comparison</button>
+  </div> : <p role="status">Loading previous period…</p>
 }
 
 function CameraPassages({ camera, query, token, close, open }: {
@@ -135,7 +194,12 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
   }
 
   function chooseRecent(hours: number) {
-    const next = recentWindow(hours, filter.mode)
+    const next = recentWindow(hours || 24, filter.mode)
+    if (!hours) {
+      const midnight = new Date()
+      midnight.setHours(0, 0, 0, 0)
+      next.start = localDateTime(midnight.toISOString())
+    }
     setFilter(next)
     loadWindow(next)
   }
@@ -149,6 +213,8 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
       <div className="traffic-filter-heading">
         <h2>Date range and source</h2>
         <div className="heading-actions">
+          <button disabled={loading} onClick={() => chooseRecent(0)}>Today</button>
+          <button disabled={loading} onClick={() => chooseRecent(168)}>Last 7 days</button>
           <button disabled={loading} onClick={() => chooseRecent(1)}>Last hour</button>
           <button disabled={loading} onClick={() => chooseRecent(24)}>Last 24 hours</button>
         </div>
@@ -177,6 +243,12 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
         <dl className="traffic-totals">{counts.map(([key, label, description]) =>
           <div key={key}><dt>{label}</dt><dd>{report.totals[key]}</dd><dd className="traffic-description">{description}</dd></div>)}</dl>
         {!report.totals.passages && <p>No passages in the selected window.</p>}
+        {applied.mode !== 'live' && report.camera_health.some(camera => camera.needs_recording_time) &&
+          <p>Replays without a recording time are excluded. Check Camera availability below.</p>}
+        <div className="heading-actions">
+          <button onClick={() => exportTotals(report, applied)}>Download totals CSV</button>
+          <Comparison filter={applied} token={token} totals={report.totals} />
+        </div>
       </section>
       <div className="traffic-layout">
         <section className="panel traffic-panel" aria-label="Passages per camera">
@@ -195,7 +267,7 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
         </section>
         <section className="panel traffic-panel" aria-label="Hourly volume">
           <h2>Hourly volume</h2>
-          <p>Counts are grouped into one-hour intervals within your selected period.</p>
+          <p>Select an interval to focus the report. {report.totals.passages > 0 && <>Peak volume · {maximum} in one interval.</>}</p>
           <label className="traffic-empty-hours"><input type="checkbox" checked={showEmptyHours}
             onChange={event => setShowEmptyHours(event.target.checked)} /> Show hours with zero passages</label>
           {visibleHours.length === 0 && <p>No hours with passages in this period.</p>}
@@ -203,11 +275,15 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
             const hour = Date.parse(row.hour)
             const start = new Date(Math.max(hour, Date.parse(applied.start)))
             const end = new Date(Math.min(hour + 3_600_000, Date.parse(applied.end)))
-            return <div key={row.hour} className="volume-row">
+            return <button key={row.hour} className="volume-row" onClick={() => {
+              const next = { mode: applied.mode, start: localDateTime(start.toISOString()), end: localDateTime(end.toISOString()) }
+              setFilter(next)
+              loadWindow(next)
+            }}>
               <time dateTime={start.toISOString()}>{dateTime.formatRange(start, end)}</time>
               <span className="volume-track" aria-hidden="true"><span style={{ width: `${row.passages / maximum * 100}%` }} /></span>
               <strong>{row.passages}</strong>
-            </div>
+            </button>
           })}</div>
         </section>
       </div>
@@ -221,7 +297,7 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
         <p>Feed status at refresh. Past downtime is unavailable. A zero count means no stored passages.</p>
         {report.camera_health.length ? <ul className="availability-list">{report.camera_health.map(row =>
           <li key={row.id}><strong>{row.name}</strong> <small>{row.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</small>
-            <span>{healthLabels[row.status] ?? 'Unavailable'}</span>
+            <span>{healthLabels[row.status] ?? 'Unavailable'}{row.needs_recording_time && ' · Set recording time'}</span>
             <span>{row.frame_at ? `Last frame ${new Date(row.frame_at).toLocaleString()}` : 'No frame received'}</span>
           </li>)}</ul> : <p>No cameras configured.</p>}
       </section>

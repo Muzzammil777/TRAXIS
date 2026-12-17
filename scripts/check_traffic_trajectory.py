@@ -98,6 +98,8 @@ def check_api(client, cameras, cases, sightings):
     revisions = post(client, path, "review", dict(change, previous_id=before["id"], plate=X))
     assert [row["corrected"] for row in revisions] == [X, "SYNTH901"]
     assert get(client, f"sightings/{sightings[0]}", "view")["raw_ocr"] == X
+    assert [row["id"] for row in get(client, "cases?plate=fix-turex&status=open", "case")["items"]] == cases[:1]
+    assert not get(client, "cases?status=closed", "case")["items"]
     report = totals(client)
     assert report["totals"] == {"passages": 4, "distinct_readable": 2, "unreadable": 1, "uncertain": 0}
     assert {row["name"]: row["passages"] for row in report["cameras"]} == {
@@ -165,6 +167,13 @@ def check_ui(page, cases, sightings, output):
     window("all", (5, 2, 1), until="2026-02-10T10:30:01")
     expect(summary.get_by_text("Uncertain reads", exact=True).locator("..").locator("dd").first).to_have_text("1")
     window("all", (4, 2, 1))
+    summary.get_by_role("button", name="Compare previous period").click()
+    expect(summary.get_by_text("Previous passages", exact=True).locator("..")).to_contain_text("0 (+4 change)")
+    with page.expect_download() as csv:
+        summary.get_by_role("button", name="Download totals CSV").click()
+    totals_csv = csv.value.path().read_text(encoding="utf-8")
+    assert '"total","","4","2","1","0"' in totals_csv and X not in totals_csv and Y not in totals_csv
+    summary.get_by_role("button", name="Hide comparison").click()
     chart = page.get_by_role("region", name="Passages per camera")
     for name in ("Camera A", "Camera B", "Camera C", "Camera D"):
         expect(chart.get_by_role("button", name=f"{name}, 1 passage", exact=True)).to_be_visible()

@@ -226,6 +226,7 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
 }) {
   const [location, setLocation] = useState('')
   const [source, setSource] = useState('')
+  const [columns, setColumns] = useState('2')
   const [focusedId, setFocusedId] = useState<number | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   useEffect(() => {
@@ -257,6 +258,10 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
       {cameras[0]?.worker_status && !statusUnavailable &&
         <small>Worker · {workerLabels[cameras[0].worker_status]}</small>}
       <div className="monitor-controls">
+        <label className="wall-columns">Columns <select disabled={Boolean(focused)} value={columns}
+          onChange={event => setColumns(event.target.value)}>
+          <option>1</option><option>2</option><option>3</option>
+        </select></label>
         <label className="location-filter">Locations <select value={location} onChange={event => {
           setLocation(event.target.value)
           setFocusedId(null)
@@ -280,12 +285,12 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
     </section>
     <div className="operations-layout"><div>
       {!ready ? !statusUnavailable && <Skeleton layout="wall" label="camera wall" /> : shown.length ? <>
-      <div className={focused ? 'camera-wall camera-wall-focused' : 'camera-wall'}>{shown.map(camera =>
+      <div data-columns={columns} className={focused ? 'camera-wall camera-wall-focused' : 'camera-wall'}>{shown.map(camera =>
         <CameraTile key={camera.id} camera={camera} token={token} focused={camera.id === focused?.id} statusUnavailable={statusUnavailable}
           focus={() => changeView(focused ? null : camera.id)} />)}</div>
       <section className="panel recent">
         <div className="panel-heading"><h2>Recent sightings</h2></div>
-        <div className={focused ? 'recent-grid recent-grid-focused' : 'recent-grid'}>{shown.map(camera =>
+        <div data-columns={columns} className={focused ? 'recent-grid recent-grid-focused' : 'recent-grid'}>{shown.map(camera =>
           <RecentSightings key={camera.id} {...{ camera, token, open }} />)}</div>
       </section>
     </> : !statusUnavailable && <p className="panel empty">{cameras.length ? 'No cameras match these filters.'
