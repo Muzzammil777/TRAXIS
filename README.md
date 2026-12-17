@@ -35,6 +35,8 @@ The launcher opens windows for the API, dashboard, and camera worker. Wait for *
 .\.venv-models\Scripts\python.exe laptop/camera_worker.py --api http://127.0.0.1:8000
 ```
 
+For the deployed TRAXIS demo, double-click `start-render.bat` on the Windows laptop. Paste `TRAXIS_INGEST_TOKEN` from the Render API service into the masked prompt. The launcher checks access and starts the worker. Keep its window open once you see **Camera worker ready**, then start the camera in the deployed dashboard's **Settings**.
+
 Open the [dashboard](http://127.0.0.1:5173/). To play a recording, put it in `data/clips/`, choose **Settings → Add camera → Local video replay**, save the camera, then start it in Settings. Open **Operations** to watch the replay.
 
 In **Operations**, filter the camera wall by location or source. Use **Focus** on any tile to enlarge its feed and show its recent sightings, then **Back to grid** to return to the wall. The incident queue stays available in both views.
