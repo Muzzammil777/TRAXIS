@@ -114,7 +114,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
         clearDestination(); setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
       }}>Lock cases</button>}
     </PageHeading>
-    {!token ? <AccessForm label="Case staff access token" purpose="Unlock cases and private owner details for this session." unlock={async access => {
+    {!token ? <AccessForm permission="case" label="Case staff access token" purpose="Unlock cases and private owner details for this session." unlock={async access => {
       await readJson('cases', access)
       setBusy(true)
       setToken(access)

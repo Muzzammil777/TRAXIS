@@ -1,9 +1,9 @@
 import { Corrections } from './corrections'
 import { Feedback, Activity, ActivityContext } from './feedback'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { labels, readJson, sightingTime } from './api'
+import { labels, readJson, request, sightingTime } from './api'
 import type { Sighting } from './api'
 import { Operations, Settings, useCameras } from './operations'
 import { Cases } from './cases'
@@ -12,6 +12,7 @@ import { Incidents, PlateSearch, Watchlist, reviewText } from './reviews'
 import type { ReviewAccess } from './reviews'
 import { Traffic } from './traffic'
 import { PageHeading } from './pageHeading'
+import { StaffAccess } from './staffAccess'
 import './style.css'
 
 function groupSightings(rows: Sighting[]) {
@@ -33,6 +34,22 @@ function App() {
   const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Settings'] as const
   const [tab, setTab] = useState<typeof tabs[number]>('Operations')
   const [token, setToken] = useState('')
+  const [staffLogin, setStaffLogin] = useState(false)
+  const [staff, setStaff] = useState<{ token: string; roles: string[]; name: string; expiresAt: number } | null>(null)
+  useEffect(() => {
+    if (!staff) return
+    function expired(event?: Event) {
+      if (event && (event as CustomEvent<string>).detail !== staff?.token) return
+      lock(false)
+      setError('Your staff session expired. Sign in again.')
+    }
+    const timer = setTimeout(expired, Math.max(0, staff.expiresAt - Date.now()))
+    window.addEventListener('traxis:session-expired', expired)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('traxis:session-expired', expired)
+    }
+  }, [staff])
   const [showToken, setShowToken] = useState(false)
   const [admin, setAdmin] = useState('')
   const [caseAccess, setCaseAccess] = useState('')
@@ -83,23 +100,46 @@ function App() {
     setError('')
     try {
       const items = await readJson<Sighting[]>(`sightings${before ? `?before=${before}` : ''}`, accessToken)
+      if (session.current !== currentSession) return false
       setRows(previous => before ? [...previous, ...items] : items)
       setSelected(previous => before || items.some(item => item.id === previous) ? previous : items[0]?.id ?? null)
       setMore(items.length === 100)
       setToken(accessToken)
       if (token && !before) setRefreshed(true)
+      return true
     } catch (err) {
+      if (session.current !== currentSession) return false
       setRefreshed(false)
       setError(err instanceof Error ? err.message : 'Could not load sightings.')
+      return false
     } finally {
       setBusy(false)
     }
   }
 
-  function unlock(event: FormEvent<HTMLFormElement>) {
+  async function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const value = String(new FormData(event.currentTarget).get('token')).trim()
+    const fields = new FormData(event.currentTarget)
+    if (staffLogin) {
+      setBusy(true)
+      setError('')
+      try {
+        const response = await request('staff/login', '', AbortSignal.timeout(15000), {
+          email: fields.get('email'), password: fields.get('password'),
+        })
+        const account: { token: string; roles: string[]; name: string; expires_in: number } = await response.json()
+        if (!await load(account.token)) return
+        setStaff({ ...account, expiresAt: Date.now() + account.expires_in * 1000 })
+        setAdmin(account.roles.includes('admin') ? account.token : '')
+        setCaseAccess(account.roles.includes('case') ? account.token : '')
+        setReview(account.roles.includes('review') ? { token: account.token, name: account.name } : null)
+      } catch (failure) {
+        setError((failure as Error).message)
+      } finally { setBusy(false) }
+      return
+    }
+    const value = String(fields.get('token')).trim()
     if (!value) {
       setError('Enter your evidence access token.')
       return
@@ -108,7 +148,9 @@ function App() {
     void load(value)
   }
 
-  function lock() {
+  function lock(revoke = true) {
+    if (revoke && staff) void request('staff/logout', staff.token, AbortSignal.timeout(8000), {}).catch(() => {})
+    setStaff(null)
     session.current += 1
     setRefreshed(false)
     setToken('')
@@ -137,9 +179,14 @@ function App() {
             <form className="sign-in-form" onSubmit={unlock} aria-labelledby="sign-in-title">
               <div className="sign-in-heading">
                 <h1 id="sign-in-title">Unlock TRAXIS</h1>
-                <p>Enter your evidence access token to open the control room.</p>
+                <p>{staffLogin ? 'Sign in with your invited staff account.' : 'Enter your evidence access token to open the control room.'}</p>
               </div>
-              <div className="sign-in-field">
+              {staffLogin ? <>
+                <div className="sign-in-field"><label htmlFor="staff-email">Staff email</label>
+                  <input className="sign-in-input" id="staff-email" name="email" type="email" autoComplete="username" required /></div>
+                <div className="sign-in-field"><label htmlFor="staff-password">Password</label>
+                  <input className="sign-in-input" id="staff-password" name="password" type="password" autoComplete="current-password" required /></div>
+              </> : <div className="sign-in-field">
                 <label htmlFor="token">Evidence access token</label>
                 <div className="sign-in-secret">
                   <input id="token" name="token" type={showToken ? 'text' : 'password'} required
@@ -147,10 +194,14 @@ function App() {
                   <button type="button" aria-controls="token" disabled={busy}
                     onClick={() => setShowToken(value => !value)}>{showToken ? 'Hide token' : 'Show token'}</button>
                 </div>
-              </div>
+              </div>}
               {error && <Feedback>{error}</Feedback>}
-              <button className="primary sign-in-submit" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock evidence'}</button>
+              <button className="primary sign-in-submit" disabled={busy}>{busy ? 'Unlocking…' : staffLogin ? 'Sign in' : 'Unlock evidence'}</button>
             </form>
+            <button type="button" className="staff-sign-in-switch" disabled={busy} onClick={() => {
+              setError('')
+              setStaffLogin(value => !value)
+            }}>{staffLogin ? 'Use an access token' : 'Staff sign-in'}</button>
             <div className="sign-in-report"><a href="./report.html">Report a missing vehicle</a></div>
           </div>
         </div>
@@ -160,7 +211,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell workspace-open">
+    <StaffAccess.Provider value={staff}><div className="app-shell workspace-open">
       <header className="masthead">
         <div className="identity"><strong>TRAXIS</strong></div>
         <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
@@ -173,7 +224,7 @@ function App() {
             setTab(item)
           }}>{item}</button>)}</nav>
         <Activity />
-        <button className="workspace-lock" onClick={lock} disabled={busy}>Lock workspace</button>
+        <button className="workspace-lock" onClick={() => lock()} disabled={busy}>{staff ? 'Sign out' : 'Lock workspace'}</button>
       </header>
       <main><ActivityContext.Provider value={tab}>
         {tab === 'Sightings' && <PageHeading title="Recorded sightings">
@@ -268,7 +319,7 @@ function App() {
           <Traffic token={token} open={id => void openSighting(id, true)} />
         </div>}
       </ActivityContext.Provider></main>
-    </div>
+    </div></StaffAccess.Provider>
   )
 }
 

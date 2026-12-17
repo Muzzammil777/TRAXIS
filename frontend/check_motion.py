@@ -245,7 +245,7 @@ def check(browser, mobile):
 
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+    browser = playwright.chromium.launch(executable_path=os.getenv("TRAXIS_TEST_CHROMIUM") or None)
     for mobile in (True, False):
         check(browser, mobile)
     browser.close()

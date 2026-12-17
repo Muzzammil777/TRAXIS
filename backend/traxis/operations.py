@@ -431,7 +431,7 @@ def list_cases(request: Request, status: Literal["all", "open", "closed"] = "all
         key = plate_key(plate)
         if not key:
             raise HTTPException(422, "Check the registration plate.")
-        query = query.join(WatchlistEntry, WatchlistEntry.case_id == MissingCase.id).where(WatchlistEntry.plate_key == key)
+        query = query.where(func.upper(func.translate(MissingCase.plate, " -", "")) == key)
     if before is not None:
         query = query.where(MissingCase.id < before)
     with Session(request.app.state.engine) as session:

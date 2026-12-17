@@ -92,7 +92,7 @@ class Decision(BaseModel):
 
 @router.get("/review/access", dependencies=[Depends(can_review)])
 def review_access(request: Request):
-    return private_json({"reviewer": request.app.state.reviewer})
+    return private_json({"reviewer": request.state.actor})
 
 
 def watchlist_data(row):
@@ -185,18 +185,18 @@ def decide(incident_id: int, body: Decision, request: Request):
         if case and case.closed_at is not None and body.status == "confirmed" and before[0].status == "pending":
             raise HTTPException(409, "This case is closed.")
         updated = session.scalar(update(Incident).where(Incident.id == incident_id, Incident.status == "pending")
-                                 .values(status=body.status, reviewer=state.reviewer, reviewed_at=func.now(),
+                                 .values(status=body.status, reviewer=request.state.actor, reviewed_at=func.now(),
                                          decision_reason=body.reason).returning(Incident.id))
         row = session.execute(incidents_query().where(Incident.id == incident_id).execution_options(populate_existing=True)).one()
         prior = row[0]
         if updated is None and (prior.status, prior.reviewer, prior.decision_reason) != (
-                body.status, state.reviewer, body.reason):
+                body.status, request.state.actor, body.reason):
             raise HTTPException(409, "This incident has already been reviewed.")
         if body.notify_owner:
             if updated is None and row[-1] is None:
                 raise HTTPException(409, "Use Notify owner in the case for this existing confirmation.")
             if updated is not None:
-                notification_request(session, case, row[3], state.reviewer)
+                notification_request(session, case, row[3], request.state.actor)
                 row = session.execute(incidents_query().where(Incident.id == incident_id)).one()
         return private_json(incident_data(*row))
 
@@ -240,5 +240,5 @@ def correct_plate(sighting_id: int, body: Correction, request: Request):
             INSERT INTO traxis.plate_corrections (sighting_id, original, corrected, reason, reviewer)
             VALUES (:id, :original, :corrected, :reason, :reviewer)
         """), dict(id=sighting_id, original=row.raw_ocr, corrected=key,
-                   reason=body.reason, reviewer=request.app.state.reviewer))
+                   reason=body.reason, reviewer=request.state.actor))
         return private_json(correction_history(session, sighting_id), 201)

@@ -26,7 +26,7 @@ export function Corrections({ id, access, unlock }: {
   }, [path, open, access, retry])
   return <details className="corrections" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Plate corrections</summary>
-    {open && (!access ? <AccessForm label="Review access token" purpose="Unlock the reviewer record." unlock={unlock} /> :
+    {open && (!access ? <AccessForm permission="review" label="Review access token" purpose="Unlock the reviewer record." unlock={unlock} /> :
       <form className="control-form" onSubmit={async event => {
         event.preventDefault()
         if (busy || !history) return

@@ -32,4 +32,4 @@ jobs:
         run: |
           export TRAXIS_BUILD_SHA=$GITHUB_SHA
           npm --prefix frontend run build
-          python scripts/check_release.py
+          TRAXIS_TEST_RESTORE=1 python scripts/check_release.py

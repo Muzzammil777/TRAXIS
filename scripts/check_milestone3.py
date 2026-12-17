@@ -24,7 +24,8 @@ API = "http://127.0.0.1:8002"
 UI = "http://127.0.0.1:5174"
 LEGACY_LOCATION = "Original reported location fixture"
 REPORTED_LOCATION = "Fixture library"
-LOCAL_POSTGRES = "host=127.0.0.1 port=55432 user=traxis_test sslmode=require"
+POSTGRES_PORT = int(os.getenv("TRAXIS_TEST_POSTGRES_PORT", "55432"))
+LOCAL_POSTGRES = f"host=127.0.0.1 port={POSTGRES_PORT} user=traxis_test sslmode=require"
 
 
 def browser_options():
@@ -104,7 +105,7 @@ def database(evidence):
                 connection.execute(sql.SQL("create role {} nologin").format(sql.Identifier(role)))
         connection.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
     try:
-        settings = dict(os.environ, DATABASE_URL=f"postgresql://traxis_test@127.0.0.1:55432/{name}?sslmode=require",
+        settings = dict(os.environ, DATABASE_URL=f"postgresql://traxis_test@127.0.0.1:{POSTGRES_PORT}/{name}?sslmode=require",
                         SUPABASE_URL="https://fixture.invalid", SUPABASE_STORAGE_BUCKET="fixture",
                         SUPABASE_SECRET_KEY="fixture-storage", TRAXIS_FRONTEND_ORIGIN=UI, VITE_API_URL=API,
                         TRAXIS_REVIEWER_NAME="Fixture operator", TRAXIS_TEST_EVIDENCE=evidence,

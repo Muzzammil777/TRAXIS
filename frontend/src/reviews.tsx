@@ -232,7 +232,7 @@ export function Incidents({ token, review, unlockReview, openCase }: {
           setSelected(updated)
           setRows(current => current.filter(item => item.id !== updated.id))
         }} />
-      </> : <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
+      </> : <AccessForm permission="review" label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
         unlock={unlockReview} />)}
     </section>}
   </aside>
@@ -445,7 +445,7 @@ export function Watchlist({ access, unlockReview, lockReview }: {
       setReady(false); setSaved('')
       lockReview(); setRows([]); setNext(null); setError('')
     }}>Lock review access</button>}</PageHeading>
-    {!access ? <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
+    {!access ? <AccessForm permission="review" label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
       unlock={unlockReview} /> : <>
       {error && <Feedback>{error}</Feedback>}
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}

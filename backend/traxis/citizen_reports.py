@@ -120,7 +120,7 @@ def open_case(report_id: ReportId, body: ApproveInput, request: Request):
         case = insert_case(session, dict(details, reported_at=report.submitted_at, last_known_at=report.last_seen_at))
         report.case_id = case.id
         report.reviewed_at = datetime.now(timezone.utc)
-        report.reviewed_by = state.case_staff
+        report.reviewed_by = request.state.actor
         return private_json({"case_id": case.id}, 201)
 
 
@@ -133,6 +133,6 @@ def dismiss_report(report_id: ReportId, body: DismissInput, request: Request):
             raise HTTPException(409, "A case was already opened for this report.")
         if report.reviewed_at is None:
             report.reviewed_at = datetime.now(timezone.utc)
-            report.reviewed_by = state.case_staff
+            report.reviewed_by = request.state.actor
             report.dismissal_reason = body.reason
     return private_json({"dismissed": True})

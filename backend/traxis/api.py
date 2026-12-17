@@ -1,4 +1,5 @@
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from hashlib import sha256
@@ -19,7 +20,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from .config import ConfigError, db_engine, check_connection, setting
-from .auth import can_view, can_ingest
+from .auth import can_view, can_ingest, complete_audit
+from .staff import router as staff_router
+from .governance import router as governance_router
 from .camera_connections import router as camera_connections_router
 from .case_actions import router as case_actions_router
 from .citizen_reports import ReportRate, router as citizen_reports_router
@@ -36,8 +39,22 @@ from .traffic import router as traffic_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
-        tokens = {role: setting(f"TRAXIS_{role.upper()}_TOKEN") for role in ("ingest", "view")}
-        for role in ("admin", "case", "review"):
+        mode = os.getenv("TRAXIS_AUTH_MODE", "legacy")
+        if mode not in {"legacy", "hybrid", "staff"}:
+            raise ConfigError("TRAXIS_AUTH_MODE")
+        app.state.auth_mode = mode
+        app.state.login_rate = ReportRate()
+        if mode != "legacy":
+            app.state.publishable_key = setting("TRAXIS_SUPABASE_PUBLISHABLE_KEY")
+            app.state.auth_url = setting("SUPABASE_URL").rstrip("/")
+        days = os.getenv("TRAXIS_RETENTION_DAYS", "").strip()
+        if days and (not days.isdecimal() or len(days) > 5 or not 1 <= int(days) <= 36500):
+            raise ConfigError("TRAXIS_RETENTION_DAYS")
+        app.state.retention_days = int(days) if days else None
+        tokens = {"ingest": setting("TRAXIS_INGEST_TOKEN")}
+        if mode != "staff":
+            tokens["view"] = setting("TRAXIS_VIEW_TOKEN")
+        for role in (() if mode == "staff" else ("admin", "case", "review")):
             try:
                 tokens[role] = setting(f"TRAXIS_{role.upper()}_TOKEN")
             except ConfigError:
@@ -104,6 +121,9 @@ except ConfigError:
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"],
                    allow_headers=["Authorization", "Content-Type"])
 
+app.middleware("http")(complete_audit)
+app.include_router(staff_router)
+app.include_router(governance_router)
 app.include_router(router)
 app.include_router(camera_connections_router)
 app.include_router(review_router)

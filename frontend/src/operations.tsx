@@ -1,8 +1,10 @@
 import { Feedback, Skeleton } from './feedback'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { labels, localDateTime, readJson, readWithDeadline, request, sightingTime } from './api'
 import type { Sighting } from './api'
+import { StaffAccess } from './staffAccess'
+import { Governance } from './governance'
 import { SystemHealth, workerLabels } from './systemHealth'
 import { CameraRegistration } from './cameraRegistration'
 import type { Point } from './locationPicker'
@@ -53,22 +55,25 @@ const states = {
   tested: 'Frame received', ended: 'ENDED', stale: 'STALE', unavailable: 'Unavailable',
 }
 
-export function AccessForm({ label, purpose, unlock }: {
-  label: string; purpose: string; unlock: (token: string) => Promise<void>
+export function AccessForm({ label, purpose, unlock, permission }: {
+  label: string; purpose: string; unlock: (token: string) => Promise<void>; permission: 'case' | 'admin' | 'review'
 }) {
+  const staff = useContext(StaffAccess)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const token = String(new FormData(event.currentTarget).get('token')).trim()
+    const token = staff?.token ?? String(new FormData(event.currentTarget).get('token')).trim()
     setBusy(true)
     setError('')
     try { await unlock(token) } catch (err) { setError((err as Error).message) }
     finally { setBusy(false) }
   }
+  if (staff && !staff.roles.includes(permission)) return <p className="empty">Your staff account lacks this permission.</p>
   return <form className="panel unlock" onSubmit={submit}>
     <p>{purpose}</p>
-    <label>{label}<input type="password" name="token" autoComplete="off" required /></label>
+    {staff ? <p>Signed in with a staff account.</p> :
+      <label>{label}<input type="password" name="token" autoComplete="off" required /></label>}
     {error && <Feedback>{error}</Feedback>}
     <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock'}</button>
   </form>
@@ -374,11 +379,12 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
       setAdmin(''); setError(''); setConfigs([]); setLocations([]); setLinks([]); setDeleteId(null)
       resetLocation()
     }}>Lock settings</button>}</PageHeading>
-    {!admin ? <AccessForm label="Administrator access token" purpose="Unlock camera and location settings for this session." unlock={async role => {
+    {!admin ? <AccessForm permission="admin" label="Administrator access token" purpose="Unlock camera and location settings for this session." unlock={async role => {
       await readJson('locations', role)
       setAdmin(role)
     }} /> : <>
       <SystemHealth admin={admin} />
+      <Governance admin={admin} />
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}
       {error && <Feedback retry={!ready ? () => {
         setError(''); setAttempt(value => value + 1)
