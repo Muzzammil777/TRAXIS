@@ -168,7 +168,7 @@ def check(browser, mobile):
     release("cases")
     page.locator(".case-row").click()
     release("cases/1")
-    expect(page.locator(".case-record")).to_be_visible()
+    expect(page.locator("section.case-record")).to_be_visible()
     failures.add("citizen-reports")
     page.get_by_text("Citizen reports", exact=True).click()
     expect(page.get_by_role("alert")).to_be_visible()
