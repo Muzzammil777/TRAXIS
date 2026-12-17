@@ -1,5 +1,12 @@
 const api = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
+export async function readiness(signal: AbortSignal) {
+  const response = await fetch(`${api}/api/ready`, { cache: 'no-store', signal })
+  const data = await response.json()
+  if (!data.build || !data.status) throw new Error('Unknown release')
+  return data as { build: string; status: string }
+}
+
 export type Sighting = {
   id: number
   camera: string

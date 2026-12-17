@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx
 from playwright.sync_api import expect, sync_playwright
 
-from check_milestone3 import API, ROOT, UI, auth, database, get, ingest, post, server, unlock_cases
+from check_milestone3 import browser_options, API, ROOT, UI, auth, database, get, ingest, post, server, unlock_cases
 
 
 REPORT = {
@@ -120,8 +120,9 @@ def main():
     with TemporaryDirectory(prefix="traxis-citizen-") as evidence, database(evidence) as env:
         with server(api, ROOT, env, API + "/api/health"), server(ui, ROOT / "frontend", env, UI):
             with httpx.Client(base_url=API + "/api/", timeout=15) as client, sync_playwright() as playwright:
-                browser = playwright.chromium.launch(channel="msedge", headless=True, args=["--enable-unsafe-swiftshader"])
+                browser = playwright.chromium.launch(**browser_options(), headless=True, args=["--enable-unsafe-swiftshader"])
                 page = browser.new_page(timezone_id="UTC")
+                assert client.get("ready").json()["status"] == "ready"
                 check_reports(page, client)
                 check_locations(page, client)
                 browser.close()

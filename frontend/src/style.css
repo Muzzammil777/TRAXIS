@@ -545,3 +545,5 @@ a { color: var(--teal); }
 @media (prefers-reduced-motion: reduce) {
   .skeleton i { background: #87b3c52b; }
 }
+.system-health { margin-bottom: 1rem; }
+.system-health dd { overflow-wrap: anywhere; }

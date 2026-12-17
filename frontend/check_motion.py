@@ -6,7 +6,9 @@ import shutil
 
 from playwright.sync_api import sync_playwright, expect
 
-SITE = "http://127.0.0.1:4189"
+SITE = os.environ.get("TRAXIS_TEST_UI", "http://127.0.0.1:4189")
+if urlsplit(SITE).hostname != "127.0.0.1":
+    raise ValueError("Use a local preview.")
 OUTPUT = os.environ.get("TRAXIS_SCREENSHOTS")
 EMPTY = {"items": [], "next_before": None}
 CAMERA = dict(id=1, name="West gate", location="Test campus", location_id=1,
@@ -28,7 +30,7 @@ def check(browser, mobile):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     held, failures = {}, set()
-    data = {"sightings": [ROW], "operations": [CAMERA], "operations/locations": [],
+    data = {"ready": {"build": "local", "status": "ready"}, "sightings": [ROW], "operations": [CAMERA], "operations/locations": [],
             "incidents": EMPTY, "traffic": REPORT, "traffic/sightings": dict(EMPTY, items=[ROW]),
             "cameras/1/preview": IMAGE, "sightings/1/evidence/vehicle": IMAGE,
             "cases": dict(EMPTY, items=[CASE]), "cases/1": CASE, "citizen-reports": EMPTY,

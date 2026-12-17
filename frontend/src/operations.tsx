@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { labels, localDateTime, readJson, readWithDeadline, request, sightingTime } from './api'
 import type { Sighting } from './api'
+import { SystemHealth } from './systemHealth'
 import { CameraRegistration } from './cameraRegistration'
 import type { Point } from './locationPicker'
 import { PageHeading } from './pageHeading'
@@ -357,6 +358,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
       await readJson('locations', role)
       setAdmin(role)
     }} /> : <>
+      <SystemHealth />
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}
       {error && <Feedback retry={!ready ? () => {
         setError(''); setAttempt(value => value + 1)

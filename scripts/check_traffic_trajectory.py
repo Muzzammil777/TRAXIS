@@ -11,13 +11,20 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import expect, sync_playwright
 
-from check_milestone3 import API, ROOT, UI, auth, database, get, ingest, post, select_case, server, unlock_cases
+from check_milestone3 import browser_options, API, ROOT, UI, auth, database, get, ingest, post, select_case, server, unlock_cases
 
 
 START = "2026-02-10T10:00:03+05:30"
 END = "2026-02-10T10:30:00+05:30"
 X = "FIXTUREX"
 Y = "FIXTUREY"
+MAP_URL = UI + "/fixture-map.json"
+MAP_STYLE = {
+    "version": 8,
+    "sources": {},
+    "layers": [{"id": "fixture-background", "type": "background",
+                "paint": {"background-color": "#223a46"}}],
+}
 
 
 def totals(client, start=START, end=END, mode="all"):
@@ -77,6 +84,7 @@ def seed(client):
         post(client, f"incidents/{incidents[sighting]}/decision", "review", {
             "status": "confirmed", "reason": "Evidence confirmed in fixture.",
         })
+    print(f"Fixture confirmed Camera B (sighting #{second}) before Camera A (sighting #{first}).")
     return cameras, cases, (first, second, unmapped, unreadable)
 
 
@@ -113,6 +121,16 @@ def check_api(client, cameras, cases, sightings):
 
 
 def check_ui(page, cases, sightings, output):
+    def local_only(route):
+        url = route.request.url
+        if url == MAP_URL:
+            route.fulfill(json=MAP_STYLE)
+        elif url.startswith((UI + "/", API + "/")):
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route("**/*", local_only)
     page.goto(UI)
     page.wait_for_load_state("networkidle")
     page.get_by_label("Evidence access token").fill("fixture-view")
@@ -162,6 +180,8 @@ def check_ui(page, cases, sightings, output):
     select_case(page, cases[0])
     expect(page.get_by_text("Last verified camera sighting", exact=True).locator("..")).to_contain_text("Camera B")
     timeline = page.get_by_role("region", name="Confirmed camera sightings")
+    map_region = timeline.get_by_role("figure", name="Confirmed camera positions")
+    expect(map_region.get_by_role("status")).to_have_count(0, timeout=20000)
     expect(timeline.get_by_text("4 min 2 sec", exact=True)).to_be_visible()
     expect(timeline.get_by_text("Compatible with the configured network", exact=True)).to_be_visible()
     row_a = timeline.get_by_role("button", name="1. Camera A", exact=False)
@@ -174,23 +194,22 @@ def check_ui(page, cases, sightings, output):
     row_a.click()
     expect(timeline.get_by_role("region", name="Selected sighting evidence")
            .get_by_role("heading", name=f"Sighting #{sightings[0]}", exact=False)).to_be_visible()
-    with page.expect_response(lambda reply: reply.url.endswith(f"/sightings/{sightings[1]}/evidence/vehicle")) as captured:
+    with page.expect_response(lambda reply: reply.request.method == "GET" and
+                              reply.url.endswith(f"/sightings/{sightings[1]}/evidence/vehicle")) as captured:
         pin.click(timeout=20_000)
     assert captured.value.ok
+    assert captured.value.headers["content-type"] == "image/jpeg"
     evidence = timeline.get_by_role("region", name="Selected sighting evidence")
     expect(evidence.get_by_role("heading", name=f"Sighting #{sightings[1]}", exact=False)).to_contain_text("Camera B")
     expect(evidence.get_by_role("img", name="Vehicle evidence")).to_be_visible()
+    expect(evidence.get_by_role("img", name="Vehicle evidence")).to_have_js_property("naturalWidth", 500)
     expect(row_b).to_have_attribute("aria-pressed", "true")
-    row_b.click()
     expect(pin).to_have_attribute("aria-pressed", "true")
     expect(evidence.get_by_role("img", name="License plate crop")).to_be_visible()
     if output:
-        try:
-            expect(timeline.get_by_role("figure", name="Confirmed camera positions").get_by_role("status")).to_have_count(0, timeout=20_000)
-        except AssertionError:
-            print("Basemap status remains visible in the Cases screenshot.")
         page.evaluate("window.scrollTo(0, 0)")
         page.screenshot(path=output / "cases-fixture.png")
+        timeline.screenshot(path=output / "case-pin-2-fixture.png")
     select_case(page, cases[1])
     expect(timeline.get_by_text("Camera location not mapped", exact=True)).to_be_visible()
     select_case(page, cases[2])
@@ -207,13 +226,16 @@ def main():
     backend = [sys.executable, str(ROOT / "scripts/check_milestone3.py"), "--server"]
     frontend = ["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5174", "--strictPort"]
     with TemporaryDirectory(prefix="traxis-ui-") as evidence, database(evidence) as env:
+        env.update(VITE_CASE_MAP_STYLE_URL=MAP_URL, VITE_CASE_MAP_CENTER="", VITE_CASE_MAP_ZOOM="",
+                   TRAXIS_TEST_API_PORT="8002")
         with server(backend, ROOT, env, API + "/api/health"), server(frontend, ROOT / "frontend", env, UI):
             with httpx.Client(base_url=API + "/api/", timeout=15) as client:
                 cameras, cases, sightings = seed(client)
                 check_api(client, cameras, cases, sightings)
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(channel="msedge", headless=True)
-                    page = browser.new_page(timezone_id="Asia/Kolkata", viewport={"width": 1366, "height": 768})
+                    browser = playwright.chromium.launch(**browser_options(), headless=True)
+                    page = browser.new_page(timezone_id="Asia/Kolkata", viewport={"width": 1366, "height": 900},
+                                            service_workers="block")
                     check_ui(page, cases, sightings, args.screenshots)
                     browser.close()
 

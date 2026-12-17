@@ -79,3 +79,15 @@ Case staff can download a redacted text summary from an open case view. It lists
 | `laptop/` | Camera worker, clip importer, and OCR evaluation |
 | `scripts/` | Integration checks and benchmarks |
 | `docs/` | Operator guide, project plan, and design references |
+
+## Release checks
+
+Use the disposable TLS PostgreSQL fixture on port 55432 from the operator guide. With Python 3.11, backend requirements, Playwright and Chromium installed, run from the repository root:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+python scripts/check_release.py
+```
+
+For system Chromium set `TRAXIS_TEST_CHROMIUM` to its executable. Use a clean checkout with no hosted credentials. The suite uses temporary databases, local images, simulated staff tokens and a mock email transport. See [release and recovery](docs/release.md) for deployment and hardware checks.

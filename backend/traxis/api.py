@@ -28,6 +28,7 @@ from .operations import router
 from .observations import plate_key
 from .email_worker import configured_provider, run_email_worker
 from .review import match_sighting, router as review_router, with_review_statuses
+from .readiness import Readiness
 from .storage import EvidenceStore
 from .traffic import router as traffic_router
 
@@ -72,6 +73,7 @@ async def lifespan(app: FastAPI):
             raise RuntimeError("Verify SUPABASE_URL, SUPABASE_SECRET_KEY and the private SUPABASE_STORAGE_BUCKET.") from None
         app.state.engine = engine
         app.state.store = store
+        app.state.readiness = Readiness(engine, store)
         app.state.preview_lock = Lock()
         app.state.previews = {}
         app.state.camera_revisions = {}
@@ -230,6 +232,13 @@ def save_passage(state, passage, vehicle, plate):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/ready")
+def ready(request: Request):
+    result = request.app.state.readiness.probe()
+    return JSONResponse(result, status_code=200 if result["status"] == "ready" else 503,
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/sightings", dependencies=[Depends(can_ingest)])
