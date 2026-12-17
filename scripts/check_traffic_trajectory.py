@@ -199,6 +199,7 @@ def check_ui(page, cases, sightings, output):
     page.get_by_role("button", name="Search", exact=True).click()
     plate_map = page.get_by_role("region", name="Plate sighting map")
     expect(plate_map.get_by_text("4 min 2 sec since pin 1", exact=True)).to_be_visible()
+    expect(plate_map.get_by_role("figure", name="Recorded camera positions").get_by_role("status")).to_have_count(0, timeout=20000)
     plate_map.get_by_role("button", name="Sighting 1: Camera A", exact=True).click()
     plate_map.get_by_role("button", name="Sighting 2: Camera B", exact=True).click()
     if output:
