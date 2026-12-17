@@ -1,6 +1,7 @@
+import { Feedback, Skeleton } from './feedback'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { request } from './api'
+import { readJson, request } from './api'
 
 type Report = {
   id: number
@@ -14,7 +15,7 @@ type Report = {
 }
 
 export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseOpened: (id: number) => void }) {
-  const [rows, setRows] = useState<Report[]>([])
+  const [rows, setRows] = useState<Report[] | null>(null)
   const [next, setNext] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -25,10 +26,10 @@ export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseO
     setBusy(true)
     setError('')
     try {
-      const reply = await request(before === undefined ? 'citizen-reports' : `citizen-reports?before=${before}`, access, signal)
-      const page: { items: Report[]; next_before: number | null } = await reply.json()
+      const page = await readJson<{ items: Report[]; next_before: number | null }>(
+        before === undefined ? 'citizen-reports' : `citizen-reports?before=${before}`, access, signal)
       if (signal?.aborted) return
-      setRows(current => before === undefined ? page.items : [...current, ...page.items])
+      setRows(current => before === undefined ? page.items : [...current ?? [], ...page.items])
       setNext(page.next_before)
     } catch (failure) {
       if (!signal?.aborted) setError((failure as Error).message)
@@ -61,7 +62,7 @@ export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseO
         await request(path, access, undefined, { reason: fields.get('reason') })
         setStatus('Report dismissed.')
       }
-      setRows(current => current.filter(row => row.id !== id))
+      setRows(current => current?.filter(row => row.id !== id) ?? null)
     } catch (failure) { setError((failure as Error).message) }
     finally { setBusy(false) }
   }
@@ -69,10 +70,11 @@ export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseO
   return <details className="panel control-form citizen-inbox" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Citizen reports</summary>
     <button disabled={busy} onClick={() => void load()}>Refresh reports</button>
-    {error && <p className="notice" role="alert">{error}</p>}
-    {status && <p role="status">{status}</p>}
-    {!rows.length && <p>{busy ? 'Loading reports…' : 'No reports awaiting review.'}</p>}
-    {rows.map(row => <details className="citizen-report-review" key={row.id}>
+    {error && <Feedback>{error}</Feedback>}
+    {status && <Feedback tone="success" dismiss={() => setStatus('')}>{status}</Feedback>}
+    {open && !rows && !error && <Skeleton label="reports" />}
+    {!error && rows?.length === 0 && <p>No reports awaiting review.</p>}
+    {rows?.map(row => <details className="citizen-report-review" key={row.id}>
       <summary><strong>{row.plate}</strong> · {row.last_known_location}</summary>
       <dl className="case-summary">
         <div><dt>Reference</dt><dd className="report-reference">{row.receipt}</dd></div>

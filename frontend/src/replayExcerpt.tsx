@@ -1,3 +1,4 @@
+import { Feedback } from './feedback'
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { timecode } from './api'
@@ -48,7 +49,7 @@ export function ReplayExcerpt({ row }: { row: Sighting }) {
     <p>The original file stays on this device. Nothing is uploaded.</p>
     <label>Original replay recording<input type="file" accept="video/*,.mp4,.webm,.mov" disabled={busy} onChange={choose} /></label>
     {busy && <p role="status">Checking the recording…</p>}
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <Feedback>{error}</Feedback>}
     {fileUrl && <>
       <video ref={video} src={fileUrl} preload="metadata" muted playsInline
         aria-label="Replay excerpt" className="replay-excerpt"

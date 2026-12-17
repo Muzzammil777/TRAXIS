@@ -1,6 +1,7 @@
+import { Feedback, Skeleton } from './feedback'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { labels, localDateTime, readWithDeadline, request, sightingTime } from './api'
+import { labels, localDateTime, readJson, readWithDeadline, request, sightingTime } from './api'
 import type { Sighting } from './api'
 import { CameraRegistration } from './cameraRegistration'
 import type { Point } from './locationPicker'
@@ -55,16 +56,18 @@ export function AccessForm({ label, purpose, unlock }: {
   return <form className="panel unlock" onSubmit={submit}>
     <p>{purpose}</p>
     <label>{label}<input type="password" name="token" autoComplete="off" required /></label>
-    {error && <p className="notice" role="alert">{error}</p>}
-    <button className="primary" disabled={busy}>Unlock</button>
+    {error && <Feedback>{error}</Feedback>}
+    <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock'}</button>
   </form>
 }
 
 export function useCameras(token: string, enabled: boolean) {
+  const [ready, setReady] = useState(false)
   const [cameras, setCameras] = useState<Camera[]>([])
   const [error, setError] = useState('')
   useEffect(() => {
     if (!token) {
+      setReady(false)
       setCameras([])
       setError('')
     }
@@ -76,11 +79,12 @@ export function useCameras(token: string, enabled: boolean) {
       try {
         const rows = await readWithDeadline<Camera[]>('operations', token, controller.signal, response => response.json())
         if (controller.signal.aborted) return
+        setReady(true)
         setCameras(rows)
         setError('')
       } catch {
         delay = 1500
-        if (!controller.signal.aborted) setError('Camera status is unavailable. Showing last available data while retrying…')
+        if (!controller.signal.aborted) setError('Camera status is unavailable. Retrying automatically…')
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(poll, delay)
       }
@@ -88,7 +92,7 @@ export function useCameras(token: string, enabled: boolean) {
     void poll()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [token, enabled])
-  return { cameras, error }
+  return { cameras, error, ready }
 }
 
 function Preview({ camera, token }: { camera: Camera; token: string }) {
@@ -131,10 +135,13 @@ function Preview({ camera, token }: { camera: Camera; token: string }) {
     return () => { controller.abort(); clearTimeout(timer) }
   }, [id, token, hasImage])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
-  return <div className="image-stage vehicle camera-preview">
-    {hasImage && url && !failed ? <img src={url} alt={`${camera.name} camera frame`} /> :
-      <p>{failed ? 'Preview unavailable. Retrying…' : 'Waiting for a camera frame'}</p>}
-  </div>
+  return <>
+    <div className="image-stage vehicle camera-preview">
+      {hasImage && url ? <img src={url} alt={`${camera.name} camera frame`} /> :
+        <p>{failed ? 'Preview unavailable. Retrying…' : 'Waiting for a camera frame'}</p>}
+    </div>
+    {failed && url && <Feedback tone="warning">Last frame shown. Retrying preview…</Feedback>}
+  </>
 }
 
 function CameraTile({ camera, token, focus, focused = false, statusUnavailable = false }: {
@@ -164,7 +171,7 @@ function CameraTile({ camera, token, focus, focused = false, statusUnavailable =
 }
 
 function RecentSightings({ camera, token, open }: { camera: Camera; token: string; open: (id: number) => void }) {
-  const [rows, setRows] = useState<Sighting[]>([])
+  const [rows, setRows] = useState<Sighting[] | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -189,18 +196,19 @@ function RecentSightings({ camera, token, open }: { camera: Camera; token: strin
   }, [camera.id, token])
   return <div className="recent-camera">
     <h3>{camera.name}</h3>
-    {failed ? <p>Recent sightings unavailable.</p> : rows.length ? <ul>{rows.map(row =>
+    {failed && <Feedback tone="warning">Recent sightings unavailable. Retrying…</Feedback>}
+    {rows?.length ? <ul>{rows.map(row =>
       <li key={row.id}><button className="sighting" onClick={() => open(row.id)}>
         <span>Sighting #{row.id}</span><code>{sightingTime(row)}</code><span>
           {row.normalized_plate ?? labels[row.read_status]}
           {row.read_status === 'uncertain' && <small>Uncertain read</small>}
         </span>
-      </button></li>)}</ul> : <p>No sightings yet.</p>}
+      </button></li>)}</ul> : !failed && (rows ? <p>No sightings yet.</p> : <Skeleton label="recent sightings" />)}
   </div>
 }
 
-export function Operations({ token, cameras, open, incidents, statusUnavailable }: {
-  token: string; cameras: Camera[]; open: (id: number) => void; incidents: ReactNode; statusUnavailable: boolean
+export function Operations({ token, cameras, open, incidents, ready, statusUnavailable }: {
+  token: string; cameras: Camera[]; open: (id: number) => void; incidents: ReactNode; ready: boolean; statusUnavailable: boolean
 }) {
   const [location, setLocation] = useState('')
   const [source, setSource] = useState('')
@@ -228,7 +236,7 @@ export function Operations({ token, cameras, open, incidents, statusUnavailable 
   return <>
     <div className="page-heading"><h1>Operations</h1></div>
     <section className="panel monitor-bar" aria-label="Camera wall controls">
-      <p className="monitor-summary"><strong>{shown.length} {shown.length === 1 ? 'camera' : 'cameras'}</strong>
+      <p className="monitor-summary"><strong>{!ready ? 'Camera wall' : <>{shown.length} {shown.length === 1 ? 'camera' : 'cameras'}</>}</strong>
         {shown.length > 0 && !statusUnavailable && <><span className="monitor-running">{running} running</span>
           {offline > 0 && <span className="monitor-offline">{offline} stale or unavailable</span>}</>}
       </p>
@@ -254,7 +262,8 @@ export function Operations({ token, cameras, open, incidents, statusUnavailable 
         </select></label>
       </div>
     </section>
-    <div className="operations-layout"><div>{shown.length ? <>
+    <div className="operations-layout"><div>
+      {!ready ? !statusUnavailable && <Skeleton layout="wall" label="camera wall" /> : shown.length ? <>
       <div className={focused ? 'camera-wall camera-wall-focused' : 'camera-wall'}>{shown.map(camera =>
         <CameraTile key={camera.id} camera={camera} token={token} focused={camera.id === focused?.id} statusUnavailable={statusUnavailable}
           focus={() => changeView(focused ? null : camera.id)} />)}</div>
@@ -263,17 +272,20 @@ export function Operations({ token, cameras, open, incidents, statusUnavailable 
         <div className={focused ? 'recent-grid recent-grid-focused' : 'recent-grid'}>{shown.map(camera =>
           <RecentSightings key={camera.id} {...{ camera, token, open }} />)}</div>
       </section>
-    </> : <p className="panel empty">{cameras.length ? 'No cameras match these filters.'
+    </> : !statusUnavailable && <p className="panel empty">{cameras.length ? 'No cameras match these filters.'
       : 'Register a camera in Settings to see its preview here.'}</p>}</div>
       {incidents}
     </div>
   </>
 }
 
-export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
-  token: string; cameras: Camera[]; showOperations: () => void; admin: string; setAdmin: (value: string) => void
+export function Settings({ token, cameras, statusUnavailable, showOperations, admin, setAdmin }: {
+  token: string; cameras: Camera[]; statusUnavailable: boolean; showOperations: () => void; admin: string; setAdmin: (value: string) => void
 }) {
   const [locations, setLocations] = useState<Location[]>([])
+  const [ready, setReady] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [saved, setSaved] = useState('')
   const [configs, setConfigs] = useState<Camera[]>([])
   const [links, setLinks] = useState<CameraLink[]>([])
   const [error, setError] = useState('')
@@ -300,19 +312,21 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
       await request(`cameras/${id}`, admin, undefined, undefined, 'DELETE')
       setConfigs(previous => previous.filter(camera => camera.id !== id))
       setDeleteId(null)
+      setSaved('Camera deleted.')
     } catch (err) { setError((err as Error).message) }
     finally { setBusy(false) }
   }
   async function reload(role: string, signal?: AbortSignal) {
     const [places, cameraList, connections] = await Promise.all([
-      request('locations', role, signal).then(response => response.json()),
-      request('cameras', role, signal).then(response => response.json()),
-      request('camera-links', role, signal).then(response => response.json()),
+      readJson<Location[]>('locations', role, signal),
+      readJson<Camera[]>('cameras', role, signal),
+      readJson<CameraLink[]>('camera-links', role, signal),
     ])
     if (signal?.aborted) return
     setLocations(places)
     setConfigs(cameraList)
     setLinks(connections)
+    setReady(true)
   }
   useEffect(() => {
     if (!admin) return
@@ -321,27 +335,33 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
       if (!controller.signal.aborted) setError((err as Error).message)
     })
     return () => controller.abort()
-  }, [admin])
+  }, [admin, attempt])
   async function save(path: string, body?: object, reset?: HTMLFormElement) {
     setBusy(true)
     setError('')
     try {
       await request(path, admin, undefined, body, body ? 'POST' : 'DELETE')
       await reload(admin)
+      setSaved('Settings updated.')
       reset?.reset()
     } catch (err) { setError((err as Error).message) }
     finally { setBusy(false) }
   }
   return <>
     <PageHeading title="Settings">{admin && <button onClick={() => {
+      setReady(false); setSaved('')
       setAdmin(''); setError(''); setConfigs([]); setLocations([]); setLinks([]); setDeleteId(null)
       resetLocation()
     }}>Lock settings</button>}</PageHeading>
     {!admin ? <AccessForm label="Administrator access token" purpose="Unlock camera and location settings for this session." unlock={async role => {
-      await request('locations', role)
+      await readJson('locations', role)
       setAdmin(role)
     }} /> : <>
-      {error && <p className="notice" role="alert">{error}</p>}
+      {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}
+      {error && <Feedback retry={!ready ? () => {
+        setError(''); setAttempt(value => value + 1)
+      } : undefined}>{error}</Feedback>}
+      {!ready ? !error && <Skeleton layout="settings" label="settings" /> : <>
       <div className="settings-grid settings-setup">
         <section className="settings-column" aria-labelledby="settings-locations">
           <h2 id="settings-locations">Locations</h2>
@@ -392,7 +412,10 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
           <CameraRegistration token={admin} locations={locations} save={async body => {
             await request('cameras', admin, undefined, body)
             if (body.start) showOperations()
-            else await reload(admin)
+            else {
+              await reload(admin)
+              setSaved('Camera registered.')
+            }
           }} />
           <section className="panel control-form" aria-label="Camera connections">
             <h2>Camera connections</h2>
@@ -427,7 +450,7 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
         {configs.length ? <div className="camera-wall">{configs.map(config => {
             const live = cameras.find(camera => camera.id === config.id && camera.revision === config.revision)
             return <article className="panel camera-control" key={config.id}>
-              <CameraTile camera={live ? { ...live, name: config.name, location: config.location } : config} token={token} />
+              <CameraTile statusUnavailable={statusUnavailable} camera={live ? { ...live, name: config.name, location: config.location } : config} token={token} />
               <div className="camera-control-body">
                 <p>{config.source_ref}</p>
                 <details className="panel camera-details">
@@ -480,6 +503,7 @@ export function Settings({ token, cameras, showOperations, admin, setAdmin }: {
             </article>
         })}</div> : <p className="panel empty">No cameras configured.</p>}
       </section>
+      </>}
     </>}
   </>
 }

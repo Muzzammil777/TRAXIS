@@ -1,6 +1,7 @@
+import { Feedback, Skeleton } from './feedback'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { captureTime, labels, localDateTime, request } from './api'
+import { captureTime, labels, localDateTime, readJson } from './api'
 import type { Sighting } from './api'
 import { PageHeading } from './pageHeading'
 
@@ -55,8 +56,8 @@ function CameraPassages({ camera, query, token, close, open }: {
     else params.set('camera_id', String(camera.id))
     if (before !== undefined) params.set('before', String(before))
     try {
-      const response = await request(`traffic/sightings?${params}`, token, signal)
-      const page: { items: Sighting[]; next_before: number | null } = await response.json()
+      const page = await readJson<{ items: Sighting[]; next_before: number | null }>(
+        `traffic/sightings?${params}`, token, signal)
       if (signal?.aborted) return
       setRows(previous => before === undefined ? page.items : [...previous ?? [], ...page.items])
       setNext(page.next_before)
@@ -76,8 +77,8 @@ function CameraPassages({ camera, query, token, close, open }: {
   return <section className="panel traffic-panel traffic-drill" aria-label="Counted sightings">
     <div className="incident-title"><h2 ref={heading} tabIndex={-1}>{camera.name} sightings</h2>
       <button onClick={close}>Back to camera totals</button></div>
-    {error && <p role="alert" className="notice">{error}</p>}
-    {busy && !rows && <p role="status">Loading sightings…</p>}
+    {error && <Feedback retry={!rows ? () => void load() : undefined}>{error}</Feedback>}
+    {busy && !rows && <Skeleton label="sightings" />}
     {rows?.length ? <ul>{rows.map(row => <li key={row.id}>
       <button className="sighting" onClick={() => open(row.id)}>
         <span>Sighting #{row.id}<small>{row.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(row)}</small></span>
@@ -108,7 +109,7 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
   useEffect(() => {
     const controller = new AbortController()
     const params = windowParams(applied)
-    request(`traffic?${params}`, token, controller.signal).then(response => response.json())
+    readJson<TrafficReport>(`traffic?${params}`, token, controller.signal)
       .then(data => { if (!controller.signal.aborted) setReport(data) })
       .catch(err => { if (!controller.signal.aborted) setError(err.message) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
@@ -164,8 +165,8 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
       </form>
       <p>Times use <strong>{displayZone}</strong>. Set a recording start time in Settings to include a replay.</p>
     </section>
-    {loading && <p role="status">Loading traffic counts…</p>}
-    {error && <p className="notice" role="alert">{error}</p>}
+    {loading && <Skeleton label="traffic counts" layout="traffic" />}
+    {error && <Feedback retry={!report ? () => loadWindow(applied) : undefined}>{error}</Feedback>}
     {report && <>
       <section className="panel traffic-panel" aria-label="Traffic totals">
         <div className="traffic-totals-heading">

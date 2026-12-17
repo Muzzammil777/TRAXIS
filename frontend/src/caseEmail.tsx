@@ -1,3 +1,4 @@
+import { Feedback } from './feedback'
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { request } from './api'
@@ -94,7 +95,7 @@ export function CaseEmail({ record, access, viewToken, open, onChange, report, i
   }
 
   return <>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <Feedback>{error}</Feedback>}
     <Timeline entries={record.timeline} open={open} token={viewToken} actions={notifyAction} details={report}
       initialSightingId={initialSightingId} />
     <section className="case-email-section" aria-label="Owner email">

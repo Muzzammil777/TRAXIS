@@ -1,3 +1,4 @@
+import { Feedback } from './feedback'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -55,7 +56,7 @@ function CitizenReport() {
             placeholder="Make, model, colour, and identifying details" /></label>
           <label>Last known location<input name="last_known_location" required maxLength={300} /></label>
           <label>Phone or email<input name="owner_contact" required maxLength={300} autoComplete="off" /></label>
-          {error && <p className="notice" role="alert">{error}</p>}
+          {error && <Feedback>{error}</Feedback>}
           <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit report'}</button>
         </form>
       </>}

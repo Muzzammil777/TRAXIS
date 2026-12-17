@@ -173,7 +173,6 @@ main { width: 100%; min-width: 0; max-width: 1540px; margin: 0 auto; padding: 1.
   font-weight: 600;
 }
 .sign-in-secret button:hover:not(:disabled) { background: #23333e; color: #edf4f9; }
-.sign-in-error { color: var(--amber); line-height: 1.5; overflow-wrap: anywhere; }
 .sign-in-submit { width: 100%; min-height: 46px; border-radius: 7px; }
 .sign-in-report { border-top: 1px solid var(--line); margin-top: 1.75rem; padding-top: 1.15rem; }
 .sign-in-report a { color: var(--teal); text-underline-offset: .22em; font-size: .9rem; }
@@ -249,10 +248,9 @@ dl > .ocr { display: block; padding-top: 0; }
 .sighting small { display: block; margin-top: .15rem; color: var(--muted); }
 .more { margin: .4rem .7rem .7rem; }
 .empty { color: var(--muted); padding: 1rem; }
-.notice { color: var(--amber); margin-bottom: 1rem; }
 .unlock { display: grid; gap: .75rem; max-width: 27rem; padding: 1.25rem; }
 .unlock label { display: grid; gap: .4rem; color: var(--muted); }
-.unlock > p:not(.notice) { color: var(--muted); line-height: 1.5; }
+.unlock > p { color: var(--muted); line-height: 1.5; }
 .unlock label > input { width: 100%; }
 .unlock input { min-width: 0; background: var(--stage); color: inherit; border: 1px solid var(--line); border-radius: 5px; padding: .65rem; }
 .primary { justify-self: start; background: var(--teal); border-color: var(--teal); color: #102826; font-weight: 700; }
@@ -491,7 +489,6 @@ a { color: var(--teal); }
 .connection-fields small { grid-column: 1 / -1; color: var(--muted); }
 .connection-hint { color: var(--muted); overflow-wrap: anywhere; }
 .connection-hint code { color: #edf3f5; }
-.connection-ok { color: var(--teal); }
 
 @media (max-width: 730px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
@@ -505,4 +502,46 @@ a { color: var(--teal); }
   .search-fields label { flex-basis: 100%; }
   .volume-row { grid-template-columns: minmax(0, 1fr) 4ch; }
   .volume-row .volume-track { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Task feedback stays in flow so it never covers evidence or camera controls. */
+.feedback {
+  --accent: #ffb2ae;
+  display: flex; align-items: center; flex-wrap: wrap; gap: .5rem;
+  padding: .65rem .85rem; margin-block: .45rem .8rem; border-radius: 5px;
+  background: var(--stage); border-inline-start: 3px solid var(--accent);
+  font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere;
+}
+.feedback[data-tone="success"] { --accent: var(--teal); }
+.feedback[data-tone="info"] { --accent: #a6d7ff; }
+.feedback[data-tone="warning"] { --accent: var(--amber); }
+.feedback span { flex: 1 1 12rem; }
+.feedback strong { color: var(--accent); margin-right: .4rem; }
+.feedback button { padding: .4rem .6rem; }
+.loading-label { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); }
+.skeleton i {
+  display: block; border-radius: 4px; height: .68rem;
+  background: linear-gradient(105deg, #87b3c520 40%, #a2d9e43d 50%, #87b3c520 60%) 100% 0 / 260% 100%;
+}
+.placeholder-lines { display: grid; gap: .55rem; padding: .95rem; }
+.placeholder-lines i:first-child { width: 56%; }
+.placeholder-lines i:last-child { width: 74%; }
+.skeleton .placeholder-title { width: 34%; margin: .45rem 0 1rem; }
+.skeleton .panel-heading i:first-child { width: 42%; }
+.skeleton .panel-heading i:last-child { width: 18%; }
+.skeleton .camera-stats i { height: 2rem; }
+.skeleton-traffic .traffic-totals i:nth-child(2) { height: 2rem; width: 30%; }
+.image-stage .skeleton-image, .skeleton-image > div, .skeleton-image i { width: 100%; height: 100%; padding: 0; }
+@keyframes scan { to { background-position: 0 0; } }
+@keyframes settle { from { opacity: .65; transform: translateY(3px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton i { animation: scan 1.8s ease-in-out .18s infinite; }
+  .page-heading, .sign-in-form, .feedback:is([data-tone="success"], [data-tone="info"]),
+  .search-results, .traffic-drill, .case-record, .citizen-page section[role="status"] {
+    animation: settle .16s ease-out;
+  }
+  button, input, select, textarea { transition: border-color .14s, background-color .14s, color .14s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton i { background: #87b3c52b; }
 }

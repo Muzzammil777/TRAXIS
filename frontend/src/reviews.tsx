@@ -1,7 +1,8 @@
+import { Feedback, Skeleton } from './feedback'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { captureTime, labels, readWithDeadline, request, reviewLabels, timecode } from './api'
+import { captureTime, labels, readJson, readWithDeadline, request, reviewLabels, timecode } from './api'
 import type { ReviewStatus, Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
 import { ReplayExcerpt } from './replayExcerpt'
@@ -82,7 +83,7 @@ function ReviewActions({ incident, access, submit }: {
   }
   return <form className="review-form" onSubmit={decide}>
     <label>Decision reason<textarea name="reason" required maxLength={300} /></label>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <Feedback>{error}</Feedback>}
     <div className="camera-actions">
       {incident.case_open && incident.verified_email_available && incident.sighting.observed_at &&
         <button className="primary" disabled={busy} value="notify">Confirm sighting and notify owner</button>}
@@ -140,15 +141,17 @@ export function Incidents({ token, review, unlockReview, openCase }: {
     <div className="panel-heading"><h2>Incidents</h2>
       <select aria-label="Incident status" value={filter} disabled={loadingOlder} onChange={event => {
         setRows([]); setNext(null); setSelected(null); setOlder(false)
+        setPendingReady(false); setError('')
         setFilter(event.target.value as ReviewStatus)
       }}>
         <option value="pending">Pending review</option><option value="confirmed">Confirmed</option>
         <option value="dismissed">Dismissed</option>
       </select>
     </div>
-    {filter === 'pending' && <p className={rows.length ? 'incident-body pending-count' : 'incident-body'} role="status">
+    {!pendingReady && !error && <Skeleton label="incidents" />}
+    {filter === 'pending' && pendingReady && (!error || rows.length > 0) && <p className={rows.length ? 'incident-body pending-count' : 'incident-body'} role="status">
       {rows.length ? `${rows.length}${next !== null ? '+' : ''} awaiting review`
-        : pendingReady ? 'No incidents awaiting review.' : 'Checking for incidents…'}
+        : 'No incidents awaiting review.'}
     </p>}
     {newestAlert && createPortal(<section className="watchlist-popup" aria-label="New watchlist alert">
       <p role="status"><strong>New watchlist match</strong>
@@ -164,7 +167,7 @@ export function Incidents({ token, review, unlockReview, openCase }: {
         <button onClick={() => setNewestAlert(null)}>Hide alert</button>
       </div>
     </section>, document.body)}
-    {error && <p className="notice incident-body" role="alert">{error}</p>}
+    {error && <Feedback tone={older ? 'error' : 'warning'}>{error}{!older && ' Retrying incident updates…'}</Feedback>}
     {rows.length ? <ul className="incident-list">{rows.map(item =>
       <li key={item.id}><button aria-pressed={selected?.id === item.id} onClick={() => {
         setSelected(item)
@@ -173,7 +176,7 @@ export function Incidents({ token, review, unlockReview, openCase }: {
         <strong>{item.sighting.normalized_plate ?? item.sighting.raw_ocr}</strong>
         <span>{item.sighting.camera} · {categories[item.category]}</span>
         <span className="incident-list-time">{item.sighting.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(item.sighting)}</span>
-      </button></li>)}</ul> : filter !== 'pending' && <p className="empty">No {filter} incidents.</p>}
+      </button></li>)}</ul> : pendingReady && !error && filter !== 'pending' && <p className="empty">No {filter} incidents.</p>}
     {next !== null && <button className="more" disabled={loadingOlder} onClick={async () => {
       setLoadingOlder(true)
       setOlder(true)
@@ -231,6 +234,7 @@ export function Incidents({ token, review, unlockReview, openCase }: {
 export function PlateSearch({ token, open }: { token: string; open: (id: number) => void }) {
   const [plate, setPlate] = useState('')
   const [rows, setRows] = useState<Sighting[]>([])
+  const [searching, setSearching] = useState(false)
   const [searched, setSearched] = useState('')
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -245,14 +249,14 @@ export function PlateSearch({ token, open }: { token: string; open: (id: number)
   async function search(value: string, before?: number) {
     setError('')
     setBusy(true)
+    setSearching(!before)
     try {
-      const response = await request(`sightings?plate=${encodeURIComponent(value)}&limit=50${before ? `&before=${before}` : ''}`, token)
-      const items: Sighting[] = await response.json()
+      const items = await readJson<Sighting[]>(`sightings?plate=${encodeURIComponent(value)}&limit=50${before ? `&before=${before}` : ''}`, token)
       setRows(current => before ? [...current, ...items] : items)
       setSearched(value)
       setMore(items.length === 50)
     } catch (err) { setError((err as Error).message) }
-    finally { setBusy(false) }
+    finally { setBusy(false); setSearching(false) }
   }
   return <>
     <PageHeading title="Plate search" />
@@ -261,9 +265,9 @@ export function PlateSearch({ token, open }: { token: string; open: (id: number)
         <label>Plate<input value={plate} onChange={event => setPlate(event.target.value)} maxLength={64} required /></label>
         <button className="primary" disabled={busy || !plate.trim()}>Search</button>
       </div>
-      {error && <p className="notice" role="alert">{error}</p>}
+      {error && <Feedback>{error}</Feedback>}
     </form>
-    {searched && <section className="panel list search-results" aria-label="Plate search results">
+    {searching ? <Skeleton label="search results" /> : searched && <section className="panel list search-results" aria-label="Plate search results">
       <div className="panel-heading"><h2>Results for {searched}</h2>
         <span>{ordered.length} {ordered.length === 1 ? 'sighting' : 'sightings'}{more && ' loaded'}</span>
       </div>
@@ -285,16 +289,18 @@ export function Watchlist({ access, unlockReview, lockReview }: {
   access: string; unlockReview: (token: string) => Promise<void>; lockReview: () => void
 }) {
   const [rows, setRows] = useState<Flag[]>([])
+  const [saved, setSaved] = useState('')
+  const [ready, setReady] = useState(false)
   const [next, setNext] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   async function load(token: string, before?: number, signal?: AbortSignal) {
-    const reply = await request(before ? `watchlist?before=${before}` : 'watchlist', token, signal)
-    const page: Page<Flag> = await reply.json()
+    const page = await readJson<Page<Flag>>(before ? `watchlist?before=${before}` : 'watchlist', token, signal)
     if (signal?.aborted) return
     setRows(current => before ? [...current, ...page.items] : page.items)
     setNext(page.next_before)
+    setReady(true)
   }
   useEffect(() => {
     if (!access) return
@@ -326,21 +332,25 @@ export function Watchlist({ access, unlockReview, lockReview }: {
       })
       const item: Flag = await reply.json()
       setRows(current => [item, ...current])
+      setSaved('Plate added to watchlist.')
       form.reset()
     })
   }
 
   return <>
     <PageHeading title="Watchlist">{access && <button disabled={busy} onClick={() => {
+      setReady(false); setSaved('')
       lockReview(); setRows([]); setNext(null); setError('')
     }}>Lock review access</button>}</PageHeading>
     {!access ? <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
       unlock={unlockReview} /> : <>
-      {error && <p className="notice" role="alert">{error}</p>}
+      {error && <Feedback>{error}</Feedback>}
+      {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}
       <div className="watchlist-layout">
         <section className="panel list" aria-label="Watchlist entries">
           <div className="panel-heading"><h2>Watchlist entries</h2></div>
-          {rows.length ? <ul>{rows.map(item => {
+          {!ready && !rows.length ? error ? <button disabled={busy} onClick={() => void act(() => load(access))}>Retry watchlist</button>
+            : <Skeleton label="watchlist" /> : rows.length ? <ul>{rows.map(item => {
             const expired = item.active_until !== null && Date.parse(item.active_until) <= Date.now()
             const status = item.retired ? 'Retired' : expired ? 'Expired'
               : Date.parse(item.active_from) > Date.now() ? 'Scheduled' : 'Active'
@@ -355,10 +365,11 @@ export function Watchlist({ access, unlockReview, lockReview }: {
               {!item.retired && !expired && item.category === 'flagged' && <button disabled={busy} onClick={() => void act(async () => {
                 const reply = await request(`watchlist/${item.id}/retire`, access, undefined, {})
                 const updated: Flag = await reply.json()
+                setSaved('Watchlist flag retired.')
                 setRows(current => current.map(entry => entry.id === updated.id ? updated : entry))
               })}>Retire flag</button>}
             </li>
-          })}</ul> : <p className="empty">{busy ? 'Loading watchlist…' : 'The watchlist is empty.'}</p>}
+          })}</ul> : <p className="empty">The watchlist is empty.</p>}
           {next !== null && <button className="more" disabled={busy} onClick={() => void act(() => load(access, next))}>Load older entries</button>}
         </section>
         <form className="panel control-form" onSubmit={event => void add(event)}>

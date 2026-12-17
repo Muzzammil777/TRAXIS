@@ -1,6 +1,7 @@
+import { Feedback, Skeleton } from './feedback'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { captureTime, readWithDeadline, request } from './api'
+import { captureTime, readJson, readWithDeadline, request } from './api'
 import { AccessForm } from './operations'
 import { CaseEmail } from './caseEmail'
 import { downloadRedactedCase } from './caseExport'
@@ -27,17 +28,21 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
   openSighting: (id: number) => void; viewToken: string; token: string; setToken: (value: string) => void
   destination: { id: number; sightingId: number } | null; clearDestination: () => void
 }) {
+  const [ready, setReady] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const [createdId, setCreatedId] = useState<number | null>(null)
   const [records, setRecords] = useState<CaseSummary[]>([])
   const [nextBefore, setNextBefore] = useState<number | null>(null)
   const [record, setRecord] = useState<CaseRecord | null>(null)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(Boolean(token))
 
   async function loadCases(access: string, before?: number, signal?: AbortSignal) {
     const page = await readWithDeadline<{ items: CaseSummary[]; next_before: number | null }>(
       before ? `cases?before=${before}` : 'cases', access, signal ?? new AbortController().signal, response => response.json())
     if (signal?.aborted) return
     setRecords(previous => before ? [...previous, ...page.items] : page.items)
+    setReady(true)
     setNextBefore(page.next_before)
   }
 
@@ -70,11 +75,11 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
   }
 
   function openCase(id: number) {
+    setOpening(true)
     setRecord(null)
     return perform(async () => {
-      const reply = await request(`cases/${id}`, token)
-      setRecord(await reply.json())
-    })
+      setRecord(await readJson<CaseRecord>(`cases/${id}`, token))
+    }).finally(() => setOpening(false))
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -92,6 +97,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
       const { id, plate, reported_at, last_known_location, closed_at } = created
       setRecords(previous => [{ id, plate, reported_at, last_known_location, closed_at }, ...previous])
       setRecord(created)
+      setCreatedId(created.id)
       element.reset()
     })
   }
@@ -99,18 +105,20 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
   return <>
     <PageHeading title="Missing vehicle cases">
       {token && <button disabled={busy} onClick={() => {
+        setReady(false); setCreatedId(null)
         clearDestination(); setToken(''); setRecords([]); setRecord(null); setNextBefore(null); setError('')
       }}>Lock cases</button>}
     </PageHeading>
     {!token ? <AccessForm label="Case staff access token" purpose="Unlock cases and private owner details for this session." unlock={async access => {
-      await request('cases', access)
+      await readJson('cases', access)
+      setBusy(true)
       setToken(access)
     }} /> : <>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <Feedback>{error}</Feedback>}
+    {createdId && <Feedback tone="success" dismiss={() => setCreatedId(null)}>Case #{createdId} opened.</Feedback>}
     <CitizenInbox access={token} onCaseOpened={id => void perform(async () => {
       await loadCases(token)
-      const reply = await request(`cases/${id}`, token)
-      setRecord(await reply.json())
+      setRecord(await readJson<CaseRecord>(`cases/${id}`, token))
     })} />
     <div className="cases-layout">
       <div className="cases-sidebar">
@@ -118,7 +126,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
           <div className="panel-heading"><h2>Saved cases</h2>
             <button disabled={busy} onClick={() => void perform(() => loadCases(token))}>Refresh</button>
           </div>
-          {records.length ? <ul>
+          {!ready && busy && !records.length ? <Skeleton label="cases" /> : records.length ? <ul>
             {records.map(item => <li key={item.id}>
               <button className="sighting case-row" aria-pressed={record?.id === item.id} disabled={busy}
                 onClick={() => void openCase(item.id)}>
@@ -127,7 +135,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
                 <time dateTime={item.reported_at}>{new Date(item.reported_at).toLocaleString()}</time>
               </button>
             </li>)}
-          </ul> : <p className="empty">{busy ? 'Loading cases…' : 'No cases have been opened yet.'}</p>}
+          </ul> : ready && !error && <p className="empty">No cases have been opened yet.</p>}
           {nextBefore !== null && <button className="more" disabled={busy}
             onClick={() => void perform(() => loadCases(token, nextBefore))}>Load older cases</button>}
         </section>
@@ -193,7 +201,8 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
               setRecord(current => current?.id === updated.id ? { ...current, ...updated } : current)
               setRecords(current => current.map(item => item.id === updated.id ? { ...item, closed_at: updated.closed_at } : item))
             }} />
-        </section> : <p className="panel empty">{busy ? 'Loading case…' : 'Select a saved case to see sightings and evidence.'}</p>}
+        </section> : opening || (destination && busy) ? <Skeleton label="case details" />
+          : <p className="panel empty">Select a saved case to see sightings and evidence.</p>}
       </div>
     </div>
     </>}
