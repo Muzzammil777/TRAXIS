@@ -91,3 +91,9 @@ python scripts/check_release.py
 ```
 
 For system Chromium set `TRAXIS_TEST_CHROMIUM` to its executable. Use a clean checkout with no hosted credentials. The suite uses temporary databases, local images, simulated staff tokens and a mock email transport. See [release and recovery](docs/release.md) for deployment and hardware checks.
+
+### Evidence review and offline comparison
+
+In Sightings, open Plate corrections with reviewer access. Amendments require a reason and preserve the raw reading, watchlist matches, traffic totals and case history. A concurrent change requires reloading the history. Access to these annotations is reviewer-only.
+
+Run `python scripts/check_ocr_scoring.py` without the models. With the model environment active, `python laptop/evaluate_ocr.py data/clips/heldout-labels.json --hardware "CPU model" --watchlist data/clips/private-watchlist.json` compares two rankings on identical detections. Keep private manifests and reports out of source control. The experimental ranking prefers repeated actual readings, then image quality. It never substitutes similar characters. Compare exact full plates, lighting groups, missed passages, false candidates and manually inspect crops. Area, vehicle-to-image ratio, unclipped pixel fraction and sharpness are diagnostics only. Do not promote an experimental ranking without independently reviewed held-out results that improve exact reads without increasing false matches or reducing evidence usability. Synthetic runs validate the pipeline only.

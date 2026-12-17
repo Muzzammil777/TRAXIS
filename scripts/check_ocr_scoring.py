@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "laptop")]
 
-from ocr_scoring import load_watchlist, score
+from ocr_scoring import consensus, load_watchlist, score
 
 
 def label(at, plate):
@@ -18,6 +18,12 @@ def read(at, plate, classification):
 
 
 def main():
+    sample = dict(text="TEST01", crop=True, visible=.85, sharpness=25, area=80, confidence=.7, context=.25)
+    conflict = dict(sample, text="TESTOI", confidence=.99)
+    assert consensus([sample, conflict, sample]) == sample
+    assert consensus([sample, conflict]) == conflict
+    rows, _, _ = score([label(0, "TEST01")], [read(0, "TESTOI", "uncertain")])
+    assert rows[0]["lookalike_only"] and rows[0]["result"] == "wrong_plate"
     with TemporaryDirectory() as work:
         file = Path(work) / "watchlist.json"
         file.write_text('["DEMO-1234", "DEMO1234"]', encoding="utf-8")

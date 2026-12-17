@@ -108,7 +108,8 @@ def preview_jpeg(image):
 
 
 class CameraRun:
-    def __init__(self, config, base_url, token, *, save_sighting=queue_sighting):
+    def __init__(self, config, base_url, token, *, save_sighting=queue_sighting, track_type=Track):
+        self.track_type = track_type
         self.config = config
         self.save_sighting = save_sighting
         self.run_id = uuid4().hex
@@ -255,7 +256,7 @@ class CameraRun:
                 continue
             track_id = int(track_id)
             if track_id not in self.tracks:
-                self.tracks[track_id] = (Track(track_id, frame.index, frame.timestamp_ms, frame.index),
+                self.tracks[track_id] = (self.track_type(track_id, frame.index, frame.timestamp_ms, frame.index),
                                          frame.timestamp_ms, frame.digest, frame.at)
             track, _, digest, best_at = self.tracks[track_id]
             best = track.best

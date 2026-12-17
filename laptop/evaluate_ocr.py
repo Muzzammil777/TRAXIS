@@ -10,11 +10,31 @@ import sys
 import cv2
 
 from camera_worker import CameraRun
-from process_clip import CLIPS, ROOT, clip_digest, load_models
+from process_clip import Track, CLIPS, ROOT, clip_digest, load_models
 
 sys.path.insert(0, str(ROOT / "backend"))
 from traxis.observations import plate_key
-from ocr_scoring import load_watchlist, score
+from ocr_scoring import breakdown, consensus, load_watchlist, score
+
+
+class EvaluationTrack(Track):
+    def sample(self, candidate, plate, vehicle, frame):
+        if self.frame_count == 1:
+            self.samples = []
+        has_plate = plate is not None and bool(plate.size)
+        gray = cv2.cvtColor(plate, cv2.COLOR_BGR2GRAY) if has_plate else None
+        self.samples.append({
+            "at": candidate.timestamp_ms, "text": plate_key(candidate.raw_ocr), "crop": has_plate,
+            "confidence": candidate.ocr_confidence or 0,
+            "context": round(vehicle.size / frame.size, 4),
+            "area": gray.size if has_plate else 0,
+            "visible": round(float(((gray > 8) & (gray < 248)).mean()), 2) if has_plate else 0,
+            "sharpness": round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 1) if has_plate else 0,
+        })
+
+
+def quality(sample):
+    return {key: sample[key] for key in ("area", "context", "visible", "sharpness")}
 
 
 def load_labels(manifest):
@@ -53,13 +73,21 @@ def run_clip(clip, models, rate):
 
     def collect(config, track, digest, captured_at, last_ms):
         data = track.metadata(config["name"], digest)
-        results.append({"start": track.start_ms, "end": last_ms, "text": data["raw_ocr"],
+        candidate = consensus(track.samples)
+        key = candidate["text"]
+        status = "unreadable" if not key else "uncertain"
+        if key and len(key) >= 4 and track.confident_reads == {key}:
+            status = "readable"
+        baseline = next(row for row in track.samples if row["at"] == track.best.timestamp_ms)
+        results.append({"trial": {"text": key, "classification": status, "crop": candidate["crop"],
+                                  "quality": quality(candidate)},
+                        "quality": quality(baseline), "start": track.start_ms, "end": last_ms, "text": data["raw_ocr"],
                         "classification": data["read_status"] if plate_key(data["raw_ocr"]) else "unreadable",
                         "crop": track.best.plate is not None})
 
     config = {"mode": "running", "source_type": "replay", "source_ref": str(clip.relative_to(CLIPS.resolve())),
               "sample_hz": rate, "name": "Held-out replay"}
-    run = CameraRun(config, None, None, save_sighting=collect)
+    run = CameraRun(config, None, None, save_sighting=collect, track_type=EvaluationTrack)
     try:
         while not run.stop.wait(.02):
             run.step(models)
@@ -107,10 +135,16 @@ def main():
         parser.error(str(error))
     models = load_models()
     observations = []
+    trial = []
+    trial_counts = Counter()
     extras = 0
     candidates = Counter()
     for clip, labels in groups.items():
-        rows, extra, counts = score(labels, run_clip(clip, models, args.sample_hz), watchlist)
+        detections = run_clip(clip, models, args.sample_hz)
+        rows, extra, counts = score(labels, detections, watchlist)
+        alternative, _, tally = score(labels, [dict(row, **row["trial"]) for row in detections], watchlist)
+        trial.extend(dict(row, clip=clip.name) for row in alternative)
+        trial_counts.update(tally)
         candidates.update(counts)
         observations.extend(dict(row, clip=clip.name) for row in rows)
         extras += extra
@@ -126,6 +160,14 @@ def main():
         "labelled_readable_passages": readable, "exact_rate": exact / readable if readable else None,
         "exact_readable_rate": exact_readable / readable if readable else None,
         "labelled_unreadable_passages": unreadable, "unmatched_detections": extras, "results": observations,
+    }
+    report["by_lighting"] = breakdown(observations)
+    trial_exact = sum(row["result"] == "exact_full_plate" for row in trial)
+    report["experimental_consensus"] = {
+        "by_lighting": breakdown(trial), "results": trial, "exact_full_plates": trial_exact,
+        "exact_rate": trial_exact / readable if readable else None,
+        "watchlist_counts": trial_counts if watchlist is not None else None,
+        "deployment": "offline only",
     }
     if watchlist is not None:
         report["offline_watchlist_candidates"] = {

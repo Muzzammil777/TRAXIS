@@ -1,9 +1,25 @@
 """Score held-out replay observations without importing the vision models."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 
 from traxis.observations import plate_key
+
+
+def consensus(samples):
+    """Compare real candidates. Never manufacture a new plate from similar characters."""
+    votes = Counter(row["text"] for row in samples if row["text"])
+    return max(samples, key=lambda row: (
+        votes[row["text"]], row["crop"], row["visible"], row["sharpness"],
+        row["area"], row["confidence"], row["context"],
+    ))
+
+
+def breakdown(rows):
+    by_light = defaultdict(Counter)
+    for row in rows:
+        by_light[row["lighting"]][row["result"]] += 1
+    return dict(by_light)
 
 
 def candidate_key(found):
@@ -57,6 +73,12 @@ def score(labels, detections, watchlist=None):
                          "end_ms": label["end_ms"], "result": result,
                          "classification": match["classification"] if match else None,
                          "detected": match is not None}
+        if result == "wrong_plate":
+            value = plate_key(match["text"])
+            lookalikes = str.maketrans("OI", "01")
+            row["lookalike_only"] = expected.translate(lookalikes) == value.translate(lookalikes)
+        if match and "quality" in match:
+            row["quality"] = match["quality"]
         if watchlist is not None:
             key = candidate_key(match)
             status = None

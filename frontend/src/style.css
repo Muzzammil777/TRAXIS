@@ -562,3 +562,6 @@ a { color: var(--teal); }
 .system-health { margin-bottom: 1rem; }
 .system-health dd { overflow-wrap: anywhere; }
 .feed-reason { padding: .55rem .8rem; color: var(--amber); font-size: .85rem; }
+.corrections { margin-top: 1rem; overflow-wrap: anywhere; }
+.corrections summary { cursor: pointer; color: var(--teal); }
+.corrections form { padding: .8rem 0; }

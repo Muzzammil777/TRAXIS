@@ -89,6 +89,15 @@ def seed(client):
 
 
 def check_api(client, cameras, cases, sightings):
+    path = f"sightings/{sightings[0]}/corrections"
+    change = {"plate": "SYNTH901", "reason": "Synthetic reviewer example", "previous_id": None}
+    assert client.post(path, headers=auth("view"), json=change).status_code == 401
+    before = post(client, path, "review", change)[0]
+    assert before["original"] == X and before["corrected"] == "SYNTH901"
+    assert client.post(path, headers=auth("review"), json=change).status_code == 409
+    revisions = post(client, path, "review", dict(change, previous_id=before["id"], plate=X))
+    assert [row["corrected"] for row in revisions] == [X, "SYNTH901"]
+    assert get(client, f"sightings/{sightings[0]}", "view")["raw_ocr"] == X
     report = totals(client)
     assert report["totals"] == {"passages": 4, "distinct_readable": 2, "unreadable": 1, "uncertain": 0}
     assert {row["name"]: row["passages"] for row in report["cameras"]} == {

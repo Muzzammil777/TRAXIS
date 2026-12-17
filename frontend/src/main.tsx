@@ -1,3 +1,4 @@
+import { Corrections } from './corrections'
 import { Feedback } from './feedback'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -253,6 +254,7 @@ function App() {
                     <div><dt>Frames grouped</dt><dd>{active.frame_count}</dd></div>
                     <div><dt>Review status</dt><dd>{reviewText(active)}</dd></div>
                   </dl>
+                  <Corrections key={active.id} id={active.id} access={review?.token} unlock={unlockReview} />
                 </div>
               </aside>
             )}
