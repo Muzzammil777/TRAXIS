@@ -59,6 +59,10 @@ def case_timeline(session, case_id):
     for row in session.scalars(query):
         interval = (row.observed_at - previous).total_seconds() if row.observed_at and previous else None
         entry = dict(sighting_data(row), elapsed_seconds=interval)
+        if interval == 0:
+            timeline[-1]["capture_order_uncertain"] = True
+            entry["capture_order_uncertain"] = True
+            entry["elapsed_seconds"] = None
         timeline.append(entry)
         if row.observed_at is not None:
             latest = entry

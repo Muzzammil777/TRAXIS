@@ -46,17 +46,24 @@ function App() {
   const [refreshed, setRefreshed] = useState(false)
   const [more, setMore] = useState(false)
   const [detail, setDetail] = useState<Sighting | null>(null)
+  const [searchOpened, setSearchOpened] = useState(false)
+  const [fromSearch, setFromSearch] = useState(false)
+  const searchScroll = useRef(0)
   const [trafficOpened, setTrafficOpened] = useState(false)
   const [evidenceFromTraffic, setEvidenceFromTraffic] = useState(false)
   const active = detail ?? rows.find(row => row.id === selected)
   const cameraState = useCameras(token, tab === 'Operations' || tab === 'Settings')
 
   async function openSighting(id: number, fromTraffic = false) {
+    const origin = tab
+    if (origin === 'Plate search') searchScroll.current = window.scrollY
     setError('')
     try {
       const sighting = await readJson<Sighting>(`sightings/${id}`, token)
       if (session.current !== currentSession) return
+      setFromSearch(origin === 'Plate search')
       setDetail(sighting)
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.vehicle-panel')?.focus())
       setSelected(id)
       setEvidenceFromTraffic(fromTraffic)
       setTab('Sightings')
@@ -114,6 +121,8 @@ function App() {
     setError('')
     setDetail(null)
     setTrafficOpened(false)
+    setSearchOpened(false)
+    setFromSearch(false)
     setEvidenceFromTraffic(false)
     setTab('Operations')
   }
@@ -158,6 +167,7 @@ function App() {
             setError('')
             setRefreshed(false)
             if (item !== 'Cases' || tab !== 'Cases') setCaseDestination(null)
+            if (item === 'Plate search') setSearchOpened(true)
             if (item === 'Traffic') setTrafficOpened(true)
             setTab(item)
           }}>{item}</button>)}</nav>
@@ -165,6 +175,10 @@ function App() {
       </header>
       <main>
         {tab === 'Sightings' && <PageHeading title="Recorded sightings">
+          {fromSearch && <button onClick={() => {
+            setTab('Plate search')
+            requestAnimationFrame(() => window.scrollTo(0, searchScroll.current))
+          }}>Back to Plate search</button>}
           {evidenceFromTraffic && <button onClick={() => setTab('Traffic')}>Back to Traffic</button>}
           <button onClick={() => void load(token)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</button>
         </PageHeading>}
@@ -182,7 +196,7 @@ function App() {
             token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />
           : tab === 'Watchlist' ? <Watchlist access={review?.token ?? ''} unlockReview={unlockReview} lockReview={() => setReview(null)} />
           : tab === 'Traffic' ? null
-          : tab === 'Plate search' ? <PlateSearch token={token} open={id => void openSighting(id)} /> : (
+          : tab === 'Plate search' ? null : (
           <div className="workspace evidence-workspace">
             <section className="panel list evidence-list" aria-label="Sighting list">
               <div className="panel-heading"><h2>Sightings</h2><span>{rows.length} loaded</span></div>
@@ -211,7 +225,7 @@ function App() {
               ) : <p className="empty">No recorded sightings yet.</p>}
               {more && <button className="more" disabled={busy} onClick={() => void load(token, rows.at(-1)?.id)}>Load older sightings</button>}
             </section>
-            <section className="panel vehicle-panel" aria-label="Selected vehicle">
+            <section tabIndex={-1} className="panel vehicle-panel" aria-label="Selected vehicle">
               <div className="panel-heading">
                 <h2>{active ? active.camera : 'Vehicle evidence'}</h2>
                 {active && <span className="replay">{active.captured_at ? 'LIVE' : 'REPLAY'}</span>}
@@ -244,6 +258,9 @@ function App() {
             )}
           </div>
         )}
+        {searchOpened && <div hidden={tab !== 'Plate search'}>
+          <PlateSearch token={token} open={id => void openSighting(id)} />
+        </div>}
         {trafficOpened && <div hidden={tab !== 'Traffic'}>
           <Traffic token={token} open={id => void openSighting(id, true)} />
         </div>}

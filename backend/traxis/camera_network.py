@@ -28,6 +28,8 @@ def assess_connections(session, timeline):
 
     for before, after in zip(timeline, timeline[1:]):
         start, end = before["camera_id"], after["camera_id"]
+        if before.get("capture_order_uncertain") or after.get("capture_order_uncertain"):
+            continue
         if after["elapsed_seconds"] is None:
             status = "time_unavailable"
         elif start is None or end is None:

@@ -180,8 +180,10 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
             <div><dt>Last reported location</dt><dd>{record.last_known_location}
               {record.last_known_at && <><br />{new Date(record.last_known_at).toLocaleString()}</>}</dd></div>
             <div><dt>Last verified camera sighting</dt><dd>{record.last_verified_sighting ? <>
-              {record.last_verified_sighting.camera}<br />
-              {record.last_verified_sighting.location ?? 'Camera location unavailable'}<br />
+              {record.last_verified_sighting.capture_order_uncertain ? <>Multiple sightings share the latest timestamp<br /></> : <>
+                {record.last_verified_sighting.camera}<br />
+                {record.last_verified_sighting.location ?? 'Camera location unavailable'}<br />
+              </>}
               {captureTime(record.last_verified_sighting)}
             </> : 'No confirmed camera sighting yet'}</dd></div>
           </dl>

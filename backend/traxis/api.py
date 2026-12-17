@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -265,12 +265,28 @@ async def ingest(request: Request):
 def sightings(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 100,
               before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
               camera_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
-              plate: Annotated[str | None, Query(max_length=64)] = None):
+              plate: Annotated[str | None, Query(max_length=64)] = None,
+              camera: Annotated[str | None, Query(max_length=120)] = None,
+              source: Literal["all", "live", "replay"] = "all",
+              start: AwareDatetime | None = None, end: AwareDatetime | None = None):
+    if start is not None and end is not None and start >= end:
+        raise HTTPException(422, "The end time must be after the start time.")
     query = select(Sighting).order_by(Sighting.id.desc()).limit(limit)
     if before is not None:
         query = query.where(Sighting.id < before)
     if camera_id is not None:
         query = query.where(Sighting.camera_id == camera_id)
+    if camera is not None:
+        query = query.where(func.lower(Sighting.camera) == camera.strip().lower())
+    if source == "live":
+        query = query.where(Sighting.captured_at.is_not(None))
+    elif source == "replay":
+        query = query.where(Sighting.captured_at.is_(None))
+    observed = func.coalesce(Sighting.observed_at, Sighting.captured_at)
+    if start is not None:
+        query = query.where(observed >= start)
+    if end is not None:
+        query = query.where(observed < end)
     if plate is not None:
         key = plate_key(plate)
         if key is None:
