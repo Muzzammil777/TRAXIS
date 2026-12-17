@@ -1,3 +1,4 @@
+import { Feedback } from './feedback'
 import { useEffect, useRef, useState } from 'react'
 import { Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl'
 import { mapStyle } from './mapSetup'
@@ -124,7 +125,7 @@ export default function LocationPicker({ longitude, latitude, onPick }: {
         }} /></label>
       <button type="button" disabled={busy || !query.trim()} onClick={() => void search()}>{busy ? 'Searching…' : 'Search'}</button>
     </div>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <Feedback>{error}</Feedback>}
     {places && (places.length ? <ul className="location-results" aria-label="Location search results">
       {places.map(place => <li key={`${place.label}/${place.point}`}>
         <button type="button" onClick={() => {

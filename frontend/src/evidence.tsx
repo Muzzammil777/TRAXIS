@@ -1,5 +1,6 @@
+import { Skeleton } from './feedback'
 import { useEffect, useState } from 'react'
-import { request as get } from './api'
+import { readWithDeadline } from './api'
 
 export function confidence(score: number | null) {
   return score === null ? 'Unavailable' : `${(score * 100).toFixed(1)}%`
@@ -12,8 +13,7 @@ export function EvidenceImage({ id, token, kind }: { id: number; token: string; 
   useEffect(() => {
     const controller = new AbortController()
     let objectUrl: string | undefined
-    get(`sightings/${id}/evidence/${kind}`, token, controller.signal)
-      .then(response => response.blob())
+    readWithDeadline(`sightings/${id}/evidence/${kind}`, token, controller.signal, response => response.blob())
       .then(blob => {
         if (!controller.signal.aborted) {
           objectUrl = URL.createObjectURL(blob)
@@ -33,7 +33,7 @@ export function EvidenceImage({ id, token, kind }: { id: number; token: string; 
           setFailed(false)
           setAttempt(value => value + 1)
         }}>Retry image</button></div>
-          : <p role="status">Loading image…</p>}
+          : <Skeleton layout="image" label={kind + " image"} />}
     </div>
   )
 }

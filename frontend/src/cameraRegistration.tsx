@@ -1,3 +1,4 @@
+import { Feedback } from './feedback'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { request } from './api'
@@ -191,15 +192,14 @@ export function CameraRegistration({ token, locations, save }: {
       <button type="button" disabled={testing || saving} onClick={() => void testConnection()}>
         {testing ? 'Testing connection…' : 'Test connection'}
       </button>
-      {test.message && <p className={test.failed ? 'notice' : 'connection-ok'}
-        role={test.failed ? 'alert' : 'status'}>{test.message}</p>}
+      {test.message && <Feedback tone={test.failed ? 'error' : 'success'}>{test.message}</Feedback>}
       {test.image && <div className="image-stage vehicle camera-preview"><img src={test.image} alt="Connection test frame" /></div>}
     </>}
     {source === 'replay' && <label>Recording start time (optional)<input type="datetime-local" name="recording" step="1" />
       <small>Use the recording’s actual local start time to compare it with other cameras.</small>
     </label>}
     <label>Samples per second<input name="sample_hz" type="number" min=".2" max="5" step=".1" defaultValue="1" required /></label>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <Feedback>{error}</Feedback>}
     <button className="primary" disabled={saving || testing || !locations.length}>Save camera</button>
   </form>
 }

@@ -1,7 +1,8 @@
+import { Feedback } from './feedback'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { labels, request as get, sightingTime } from './api'
+import { labels, readJson, sightingTime } from './api'
 import type { Sighting } from './api'
 import { Operations, Settings, useCameras } from './operations'
 import { Cases } from './cases'
@@ -42,6 +43,7 @@ function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [refreshed, setRefreshed] = useState(false)
   const [more, setMore] = useState(false)
   const [detail, setDetail] = useState<Sighting | null>(null)
   const [trafficOpened, setTrafficOpened] = useState(false)
@@ -52,8 +54,7 @@ function App() {
   async function openSighting(id: number, fromTraffic = false) {
     setError('')
     try {
-      const response = await get(`sightings/${id}`, token)
-      const sighting: Sighting = await response.json()
+      const sighting = await readJson<Sighting>(`sightings/${id}`, token)
       if (session.current !== currentSession) return
       setDetail(sighting)
       setSelected(id)
@@ -65,8 +66,7 @@ function App() {
   }
 
   async function unlockReview(access: string) {
-    const response = await get('review/access', access)
-    const result: { reviewer: string } = await response.json()
+    const result = await readJson<{ reviewer: string }>('review/access', access)
     if (session.current === currentSession) setReview({ token: access, name: result.reviewer })
   }
 
@@ -74,13 +74,14 @@ function App() {
     setBusy(true)
     setError('')
     try {
-      const response = await get(`sightings${before ? `?before=${before}` : ''}`, accessToken)
-      const items: Sighting[] = await response.json()
+      const items = await readJson<Sighting[]>(`sightings${before ? `?before=${before}` : ''}`, accessToken)
       setRows(previous => before ? [...previous, ...items] : items)
       setSelected(previous => before || items.some(item => item.id === previous) ? previous : items[0]?.id ?? null)
       setMore(items.length === 100)
       setToken(accessToken)
+      if (token && !before) setRefreshed(true)
     } catch (err) {
+      setRefreshed(false)
       setError(err instanceof Error ? err.message : 'Could not load sightings.')
     } finally {
       setBusy(false)
@@ -101,6 +102,7 @@ function App() {
 
   function lock() {
     session.current += 1
+    setRefreshed(false)
     setToken('')
     setAdmin('')
     setCaseAccess('')
@@ -136,7 +138,7 @@ function App() {
                     onClick={() => setShowToken(value => !value)}>{showToken ? 'Hide token' : 'Show token'}</button>
                 </div>
               </div>
-              {error && <p className="sign-in-error" role="alert">{error}</p>}
+              {error && <Feedback>{error}</Feedback>}
               <button className="primary sign-in-submit" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock evidence'}</button>
             </form>
             <div className="sign-in-report"><a href="./report.html">Report a missing vehicle</a></div>
@@ -154,6 +156,7 @@ function App() {
         <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
           <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => {
             setError('')
+            setRefreshed(false)
             if (item !== 'Cases' || tab !== 'Cases') setCaseDestination(null)
             if (item === 'Traffic') setTrafficOpened(true)
             setTab(item)
@@ -165,14 +168,15 @@ function App() {
           {evidenceFromTraffic && <button onClick={() => setTab('Traffic')}>Back to Traffic</button>}
           <button onClick={() => void load(token)} disabled={busy}>{busy ? 'Loading…' : 'Refresh'}</button>
         </PageHeading>}
-        {error && <p className="notice" role="alert">{error}</p>}
+        {tab === 'Sightings' && refreshed && !error && <Feedback tone="info" dismiss={() => setRefreshed(false)}>Sighting list refreshed.</Feedback>}
+        {error && <Feedback>{error}</Feedback>}
         {(tab === 'Operations' || tab === 'Settings') && cameraState.error &&
-          <p className="notice" role="status">{cameraState.error}</p>}
-        {tab === 'Operations' ? <Operations token={token} cameras={cameraState.cameras} statusUnavailable={Boolean(cameraState.error)}
+          <Feedback tone="warning">{cameraState.error}</Feedback>}
+        {tab === 'Operations' ? <Operations ready={cameraState.ready} token={token} cameras={cameraState.cameras} statusUnavailable={Boolean(cameraState.error)}
           open={id => void openSighting(id)}
           incidents={<Incidents token={token} review={review} unlockReview={unlockReview}
             openCase={(id, sightingId) => { setError(''); setCaseDestination({ id, sightingId }); setTab('Cases') }} />} />
-          : tab === 'Settings' ? <Settings token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')}
+          : tab === 'Settings' ? <Settings statusUnavailable={Boolean(cameraState.error)} token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')}
             admin={admin} setAdmin={value => { if (session.current === currentSession) setAdmin(value) }} />
           : tab === 'Cases' ? <Cases destination={caseDestination} clearDestination={() => setCaseDestination(null)} viewToken={token} openSighting={id => void openSighting(id)}
             token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />

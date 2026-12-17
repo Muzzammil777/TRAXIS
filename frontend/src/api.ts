@@ -93,3 +93,8 @@ export function localDateTime(value: string | null | undefined) {
   const date = new Date(value)
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
 }
+
+// Use the same bounded read as polling for user-initiated loads, including the body.
+export function readJson<T>(path: string, token: string, signal = new AbortController().signal) {
+  return readWithDeadline<T>(path, token, signal, response => response.json())
+}
