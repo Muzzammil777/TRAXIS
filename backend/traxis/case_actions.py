@@ -68,7 +68,7 @@ def verify_email(case_id: int, body: Verification, request: Request):
             raise HTTPException(409, "Save this email address before verifying it.")
         if case.email_verified_at is None:
             case.email_verified_at = now()
-            case.email_verified_by = state.case_staff
+            case.email_verified_by = request.state.actor
         return private_json({"email": case.owner_email, "verified": True})
 
 
@@ -79,7 +79,7 @@ def notify_owner(case_id: int, sighting_id: int, request: Request):
         case = get_locked_case(session, case_id)
         require_open(case)
         sighting = confirmed_sighting(session, case_id, sighting_id)
-        identifier = notification_request(session, case, sighting, state.case_staff)
+        identifier = notification_request(session, case, sighting, request.state.actor)
         return private_json({"notification_id": identifier}, 202)
 
 
@@ -101,7 +101,7 @@ def retry_email(case_id: int, notification_id: int, body: Retry, request: Reques
             return private_json({"notification_id": notice.id, "attempt_id": attempt.id}, 202)
         if attempt.status not in {"failed", "suppressed"}:
             raise HTTPException(409, "Only a confirmed failure or suppressed email can be retried.")
-        attempt = new_attempt(session, notice.id, case.owner_email, state.case_staff)
+        attempt = new_attempt(session, notice.id, case.owner_email, request.state.actor)
         return private_json({"notification_id": notice.id, "attempt_id": attempt.id}, 202)
 
 
@@ -120,7 +120,7 @@ def close_case(case_id: int, body: Recovery, request: Request):
             raise HTTPException(422, "Recovery verification time cannot be in the future.")
         case.recovery_verified_at = body.verified_at
         case.recovery_reason = body.reason
-        case.closed_by = state.case_staff
+        case.closed_by = request.state.actor
         case.closed_at = timestamp
         session.execute(update(WatchlistEntry).where(WatchlistEntry.case_id == case_id).values(retired_at=timestamp))
         suppress_unsent(session, case_id, "Case closed. Unsent owner email was suppressed.")

@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timezone
 from time import monotonic
 from typing import Annotated, Literal
 
@@ -113,9 +114,12 @@ class CaseInput(CaseVehicle):
 
 
 class Telemetry(BaseModel):
+    reconnects: int = Field(default=0, ge=0)
+    malformed_frames: int = Field(default=0, ge=0)
     revision: int = Field(ge=0)
     run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     status: FrameState
+    reason: Literal["invalid_source", "unreachable", "unauthorized", "no_frame", "replay_unavailable"] | None = None
     sequence: int = Field(ge=0)
     frame_at: AwareDatetime | None = None
     frame_age_ms: int | None = Field(default=None, ge=0)
@@ -133,6 +137,7 @@ def private_json(value, status_code=200):
 def camera_data(camera, location, *, agent=False):
     data = {"id": camera.id, "name": camera.name, "location_id": camera.location_id,
             "location": location, "source_type": camera.source_type, "sample_hz": camera.sample_hz,
+            "needs_recording_time": camera.source_type == "replay" and camera.recording_started_at is None,
             "mode": camera.mode, "revision": camera.revision}
     if agent:
         data["source_ref"] = camera.source_ref
@@ -298,6 +303,36 @@ def agent_cameras(request: Request):
     return private_json(rows)
 
 
+class Heartbeat(BaseModel):
+    queued_uploads: int = Field(ge=0)
+    rejected_uploads: int = Field(ge=0)
+    low_disk: bool
+    queue_error: bool
+    last_upload_at: AwareDatetime | None
+
+
+@router.post("/agent/heartbeat", dependencies=[Depends(can_ingest)], status_code=204)
+def heartbeat(request: Request, body: Heartbeat):
+    state = request.app.state
+    with state.preview_lock:
+        state.worker_check_in = (monotonic(), datetime.now(timezone.utc).isoformat(), body.model_dump(mode="json"))
+
+
+def worker_data(state):
+    check_in = state.worker_check_in
+    if check_in is None:
+        return {"status": "unsupported" if state.previews else "waiting", "last_seen_at": None}
+    received, seen, data = check_in
+    return {**data, "status": "connected" if monotonic() - received <= 15 else "offline",
+            "last_seen_at": seen}
+
+
+@router.get("/worker-status", dependencies=[Depends(can_admin)])
+def worker_status(request: Request):
+    with request.app.state.preview_lock:
+        return private_json(worker_data(request.app.state))
+
+
 def current_preview(state, camera_id, revision):
     current = state.previews.get(camera_id)
     return current if current and current[0].revision == revision else None
@@ -340,6 +375,7 @@ def camera_health(state):
     now = monotonic()
     with state.preview_lock:
         for row in rows:
+            row["worker_status"] = worker_data(state)["status"]
             preview = current_preview(state, row["id"], row["revision"])
             row["status"] = "stopped" if row["mode"] == "stopped" else "waiting"
             if not preview or row["mode"] == "stopped":
@@ -351,6 +387,11 @@ def camera_health(state):
                 row["frame_age_ms"] += max(0, int((now - received) * 1000))
             if now - received > 5 and stats.status not in {"ended", "tested"}:
                 row["status"] = "stale" if row["source_type"] == "mjpeg" and image else "waiting"
+                row["reason"] = "preview_timeout"
+            elif row["source_type"] == "mjpeg" and stats.status == "running" and (
+                row["frame_age_ms"] is not None and row["frame_age_ms"] > 3000
+            ):
+                row["status"] = "stale"
     return rows
 
 
@@ -378,10 +419,19 @@ def case_data(row):
 
 
 @router.get("/cases", dependencies=[Depends(can_manage_cases)])
-def list_cases(request: Request, before: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None):
+def list_cases(request: Request, status: Literal["all", "open", "closed"] = "all",
+               plate: Annotated[str | None, Query(max_length=32)] = None,
+               before: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None):
     page_size = 50
     query = select(MissingCase.id, MissingCase.plate, MissingCase.reported_at,
                    MissingCase.last_known_location, MissingCase.closed_at).order_by(MissingCase.id.desc()).limit(page_size + 1)
+    if status != "all":
+        query = query.where(MissingCase.closed_at.is_(None) if status == "open" else MissingCase.closed_at.is_not(None))
+    if plate:
+        key = plate_key(plate)
+        if not key:
+            raise HTTPException(422, "Check the registration plate.")
+        query = query.where(func.upper(func.translate(MissingCase.plate, " -", "")) == key)
     if before is not None:
         query = query.where(MissingCase.id < before)
     with Session(request.app.state.engine) as session:

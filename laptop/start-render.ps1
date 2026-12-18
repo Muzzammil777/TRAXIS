@@ -37,6 +37,8 @@ try {
             Write-Host 'Could not reach the Render API. Check your internet connection and try again.'
         } elseif ([int]$_.Exception.Response.StatusCode -eq 401) {
             Write-Host 'Render rejected the token (HTTP 401). Copy TRAXIS_INGEST_TOKEN from the deployed API service.'
+        } elseif ([int]$_.Exception.Response.StatusCode -eq 503) {
+            Write-Host 'The API is starting or its database is unavailable. Check /api/ready and the deployed schema.'
         } else {
             Write-Host "The Render API returned HTTP $([int]$_.Exception.Response.StatusCode)."
         }

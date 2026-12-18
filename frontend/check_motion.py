@@ -6,7 +6,9 @@ import shutil
 
 from playwright.sync_api import sync_playwright, expect
 
-SITE = "http://127.0.0.1:4189"
+SITE = os.environ.get("TRAXIS_TEST_UI", "http://127.0.0.1:4189")
+if urlsplit(SITE).hostname != "127.0.0.1":
+    raise ValueError("Use a local preview.")
 OUTPUT = os.environ.get("TRAXIS_SCREENSHOTS")
 EMPTY = {"items": [], "next_before": None}
 CAMERA = dict(id=1, name="West gate", location="Test campus", location_id=1,
@@ -28,7 +30,8 @@ def check(browser, mobile):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     held, failures = {}, set()
-    data = {"sightings": [ROW], "operations": [CAMERA], "operations/locations": [],
+    data = {"worker-status": {"status": "connected", "last_seen_at": None, "queued_uploads": 2, "rejected_uploads": 0},
+            "ready": {"build": "local", "status": "ready"}, "sightings": [ROW], "operations": [CAMERA], "operations/locations": [],
             "incidents": EMPTY, "traffic": REPORT, "traffic/sightings": dict(EMPTY, items=[ROW]),
             "cameras/1/preview": IMAGE, "sightings/1/evidence/vehicle": IMAGE,
             "cases": dict(EMPTY, items=[CASE]), "cases/1": CASE, "citizen-reports": EMPTY,
@@ -139,6 +142,13 @@ def check(browser, mobile):
     expect(page.locator('.feedback [role="status"]')).to_have_count(1)
     button("Dismiss notification").click()
     expect(page.locator(".feedback")).to_have_count(0)
+    button("Activity").click()
+    activity = page.get_by_role("dialog", name="Workspace activity")
+    expect(activity.get_by_text("Sightings · Info", exact=True)).to_have_count(1)
+    button("Clear activity").click()
+    expect(activity.get_by_text("No recent updates.")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(button("Activity")).to_be_focused()
     held["sightings"] = []
     button("Refresh").click()
     expect(button("Loading…")).to_be_visible()
@@ -166,7 +176,7 @@ def check(browser, mobile):
     release("cases")
     page.locator(".case-row").click()
     release("cases/1")
-    expect(page.locator(".case-record")).to_be_visible()
+    expect(page.locator("section.case-record")).to_be_visible()
     failures.add("citizen-reports")
     page.get_by_text("Citizen reports", exact=True).click()
     expect(page.get_by_role("alert")).to_be_visible()
@@ -209,6 +219,7 @@ def check(browser, mobile):
     unlock()
     release("cameras")
     expect(page.get_by_text("No cameras configured.", exact=True)).to_be_visible()
+    expect(page.get_by_text("2 queued · 0 rejected")).to_be_visible()
     page.get_by_label("Location name", exact=True).fill("Test campus")
     button("Add location").click()
     expect(page.locator('[data-tone="success"]')).to_be_visible()
@@ -234,7 +245,7 @@ def check(browser, mobile):
 
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+    browser = playwright.chromium.launch(executable_path=os.getenv("TRAXIS_TEST_CHROMIUM") or None)
     for mobile in (True, False):
         check(browser, mobile)
     browser.close()

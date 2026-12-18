@@ -11,7 +11,7 @@ class EvidenceStore:
         self.bucket = bucket
 
     def check_private_bucket(self):
-        result = self.request("GET", f"bucket/{self.bucket}")
+        result = self.request("GET", f"bucket/{self.bucket}", timeout=4)
         if not result.is_success or result.json().get("public") is not False:
             raise HTTPException(503, "Configure a private evidence bucket.")
 

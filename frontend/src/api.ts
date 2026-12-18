@@ -1,5 +1,12 @@
 const api = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
+export async function readiness(signal: AbortSignal) {
+  const response = await fetch(`${api}/api/ready`, { cache: 'no-store', signal })
+  const data = await response.json()
+  if (!data.build || !data.status) throw new Error('Unknown release')
+  return data as { build: string; status: string }
+}
+
 export type Sighting = {
   id: number
   camera: string
@@ -38,7 +45,13 @@ export async function request(path: string, token: string, signal?: AbortSignal,
     method, headers, cache: 'no-store', signal,
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (response.status === 401) throw new Error('Enter a valid access token for this screen.')
+  if (response.status === 401) {
+    if (token.startsWith('trs_')) {
+      window.dispatchEvent(new CustomEvent('traxis:session-expired', { detail: token }))
+      throw new Error('Your staff session expired. Sign in again.')
+    }
+    throw new Error(path === 'staff/login' ? 'Invalid staff sign-in.' : 'Enter a valid access token for this screen.')
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
     if (typeof data.detail === 'string') throw new Error(data.detail)

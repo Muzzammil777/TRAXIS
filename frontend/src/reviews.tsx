@@ -7,11 +7,13 @@ import type { ReviewStatus, Sighting } from './api'
 import { confidence, EvidenceImage } from './evidence'
 import { ReplayExcerpt } from './replayExcerpt'
 import { AccessForm } from './operations'
+import type { SightingConnection } from './caseMap'
 import { PageHeading } from './pageHeading'
 
 type Category = 'missing' | 'flagged'
 const categories = { missing: 'Reported missing', flagged: 'Flagged for operator review' }
 type Incident = {
+  received_at?: string
   id: number
   category: Category
   case_id: number | null
@@ -137,6 +139,9 @@ export function Incidents({ token, review, unlockReview, openCase }: {
 
   const incident = selected?.status === 'pending' ? (rows.find(item => item.id === selected.id) ?? selected) : selected
   const row = incident?.sighting
+  // Priority changes presentation only. Keep the server cursor and new-alert detection in ID order.
+  const queue = filter === 'pending' ? [...rows].sort((a, b) =>
+    Number(b.category === 'missing') - Number(a.category === 'missing')) : rows
   return <aside className="panel incident-panel" aria-label="Incidents">
     <div className="panel-heading"><h2>Incidents</h2>
       <select aria-label="Incident status" value={filter} disabled={loadingOlder} onChange={event => {
@@ -168,13 +173,15 @@ export function Incidents({ token, review, unlockReview, openCase }: {
       </div>
     </section>, document.body)}
     {error && <Feedback tone={older ? 'error' : 'warning'}>{error}{!older && ' Retrying incident updates…'}</Feedback>}
-    {rows.length ? <ul className="incident-list">{rows.map(item =>
+    {rows.length ? <ul className="incident-list">{queue.map(item =>
       <li key={item.id}><button aria-pressed={selected?.id === item.id} onClick={() => {
         setSelected(item)
         if (newestAlert?.id === item.id) setNewestAlert(null)
       }}>
         <strong>{item.sighting.normalized_plate ?? item.sighting.raw_ocr}</strong>
         <span>{item.sighting.camera} · {categories[item.category]}</span>
+        {filter === 'pending' && item.received_at &&
+          <small>Received {Math.max(0, Math.floor((Date.now() - Date.parse(item.received_at)) / 60000))} min ago</small>}
         <span className="incident-list-time">{item.sighting.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(item.sighting)}</span>
       </button></li>)}</ul> : pendingReady && !error && filter !== 'pending' && <p className="empty">No {filter} incidents.</p>}
     {next !== null && <button className="more" disabled={loadingOlder} onClick={async () => {
@@ -225,62 +232,158 @@ export function Incidents({ token, review, unlockReview, openCase }: {
           setSelected(updated)
           setRows(current => current.filter(item => item.id !== updated.id))
         }} />
-      </> : <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
+      </> : <AccessForm permission="review" label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
         unlock={unlockReview} />)}
     </section>}
   </aside>
+}
+
+function plateObservations(ordered: Sighting[]) {
+  const positions = [...ordered].reverse().flatMap(row => {
+    const time = Date.parse(row.observed_at ?? row.captured_at ?? '')
+    if (!Number.isFinite(time)) return []
+    const reviewed = row.review_statuses?.includes('confirmed')
+    const readable = row.read_status === 'readable' && !row.review_statuses?.includes('dismissed')
+    const position = (reviewed || readable) && row.longitude != null && row.latitude != null
+      ? [row.longitude, row.latitude] as [number, number] : null
+    return [{ row, time, position }]
+  })
+  const entries: Sighting[] = []
+  const numbers = new Map<number, number>()
+  const intervals = new Map<number, string>()
+  const connections: SightingConnection[] = []
+  positions.forEach(({ row, time, position }, index) => {
+    if (!position) return
+    entries.push(row)
+    numbers.set(row.id, entries.length)
+    const previous = positions[index - 1]
+    if (!previous?.position || previous.time === time ||
+      previous.time === positions[index - 2]?.time || time === positions[index + 1]?.time) return
+    const seconds = Math.floor((time - previous.time) / 1000)
+    intervals.set(row.id, `${Math.floor(seconds / 60)} min ${seconds % 60} sec since pin ${entries.length - 1}`)
+    if (previous.position[0] !== position[0] || previous.position[1] !== position[1])
+      connections.push([previous.position, position])
+  })
+  return { entries, numbers, connections, intervals }
 }
 
 export function PlateSearch({ token, open }: { token: string; open: (id: number) => void }) {
   const [plate, setPlate] = useState('')
   const [rows, setRows] = useState<Sighting[]>([])
   const [searching, setSearching] = useState(false)
-  const [searched, setSearched] = useState('')
+  const [applied, setApplied] = useState<URLSearchParams | null>(null)
+  const searched = applied?.get('plate')
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const ordered = [...rows].sort((a, b) => {
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const ordered = useMemo(() => [...rows].sort((a, b) => {
     const first = a.observed_at ?? a.captured_at
     const second = b.observed_at ?? b.captured_at
     if (first && second) return Date.parse(second) - Date.parse(first) || b.id - a.id
     if (first || second) return first ? -1 : 1
     return b.id - a.id
-  })
-  async function search(value: string, before?: number) {
+  }), [rows])
+  const { entries, numbers, connections, intervals } = useMemo(() => plateObservations(ordered), [ordered])
+  const selected = entries.find(row => row.id === selectedId) ?? entries.at(-1)
+  async function search(filters: URLSearchParams, before?: number) {
     setError('')
     setBusy(true)
     setSearching(!before)
     try {
-      const items = await readJson<Sighting[]>(`sightings?plate=${encodeURIComponent(value)}&limit=50${before ? `&before=${before}` : ''}`, token)
+      const query = new URLSearchParams(filters)
+      if (before !== undefined) query.set('before', String(before))
+      const items = await readJson<Sighting[]>(`sightings?${query}`, token)
       setRows(current => before ? [...current, ...items] : items)
-      setSearched(value)
+      if (!before) setSelectedId(null)
+      setApplied(filters)
       setMore(items.length === 50)
     } catch (err) { setError((err as Error).message) }
     finally { setBusy(false); setSearching(false) }
   }
+
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || !plate.trim()) return
+    const fields = new FormData(event.currentTarget)
+    const filters = new URLSearchParams({ plate: plate.trim(), limit: '50' })
+    for (const name of ['start', 'end']) {
+      const time = String(fields.get(name) ?? '')
+      if (time) filters.set(name, new Date(time).toISOString())
+    }
+    const camera = String(fields.get('camera') ?? '').trim()
+    if (camera) filters.set('camera', camera)
+    filters.set('source', String(fields.get('source')))
+    void search(filters)
+  }
+
   return <>
     <PageHeading title="Plate search" />
-    <form className="panel control-form review-search" onSubmit={event => { event.preventDefault(); void search(plate.trim()) }}>
+    <form className="panel control-form review-search" aria-label="Plate search filters" onSubmit={apply}>
       <div className="search-fields">
         <label>Plate<input value={plate} onChange={event => setPlate(event.target.value)} maxLength={64} required /></label>
         <button className="primary" disabled={busy || !plate.trim()}>Search</button>
       </div>
+      <div className="plate-search-filters">
+        <label>From<input type="datetime-local" name="start" step="1" /></label>
+        <label>To<input type="datetime-local" name="end" step="1" /></label>
+        <label>Camera name<input name="camera" maxLength={120} /></label>
+        <label>Source<select name="source" aria-label="Source" defaultValue="all">
+          <option value="all">Live and replay</option><option value="live">Live only</option><option value="replay">Replay only</option>
+        </select></label>
+      </div>
       {error && <Feedback>{error}</Feedback>}
     </form>
-    {searching ? <Skeleton label="search results" /> : searched && <section className="panel list search-results" aria-label="Plate search results">
+    {searching && <Skeleton label="search results" />}
+    {!searching && searched && ordered.length > 0 && <section className="panel control-form plate-map" aria-label="Plate sighting map">
+      <h2>Plate sighting map</h2>
+      {selected ? <>
+        <p>Pins run from earliest to latest. {more ? 'Load the remaining results to see connections.' :
+          'Dashed lines connect observations. Roads between cameras are unknown.'}</p>
+        <Suspense fallback={<p role="status">Loading the map…</p>}>
+          <CaseMap entries={entries} connections={more ? undefined : connections} label="Recorded camera positions"
+            selection={{ id: selected.id, focus: false }} select={setSelectedId}
+            fallbackHelp="Use the search results to inspect the evidence." />
+        </Suspense>
+        <div className="plate-map-selection">
+          <div><strong>{numbers.get(selected.id)}. {selected.location ?? selected.camera}</strong>
+            <p>{selected.review_statuses?.includes('confirmed') ? 'Staff confirmed' : 'OCR match · unverified'}
+              {!more && intervals.has(selected.id) && ` · ${intervals.get(selected.id)}`}</p>
+            <p>{selected.location && `${selected.camera} · `}{selected.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(selected)}</p>
+          </div>
+          <button onClick={() => open(selected.id)}>Open sighting #{selected.id}</button>
+        </div>
+      </> : <p>No matching sightings have both a saved camera position and a known observation time with a readable or confirmed plate.</p>}
+      {entries.length > 0 && <ol className="pin-timeline" aria-label="Capture timeline">
+        {entries.map((row, index) => <li key={row.id}>
+          <button type="button" aria-pressed={selected?.id === row.id} onClick={() => setSelectedId(row.id)}>
+            <strong>{index + 1}. {row.camera}</strong>
+            <span>{captureTime(row)}</span>
+            <span className={row.review_statuses?.includes('confirmed') ? 'verified' : 'candidate'}>
+              {row.review_statuses?.includes('confirmed') ? 'Staff confirmed' : 'OCR match'}</span>
+            {index > 0 && !more && <small>{intervals.get(row.id) ?? 'Gap or capture order uncertain'}</small>}
+          </button>
+        </li>)}
+      </ol>}
+      {entries.length > 0 && entries.length < ordered.length && <p>
+        The map uses timed sightings at saved camera positions with readable or confirmed plates. The full set of matches is below.
+      </p>}
+    </section>}
+    {!searching && applied && searched && <section className="panel list search-results" aria-label="Plate search results">
       <div className="panel-heading"><h2>Results for {searched}</h2>
         <span>{ordered.length} {ordered.length === 1 ? 'sighting' : 'sightings'}{more && ' loaded'}</span>
       </div>
       {ordered.length ? <>
       <div className="search-result-columns" aria-hidden="true"><span>Camera</span><span>Observation time</span><span>Review and OCR</span></div>
       <ul>{ordered.map(row => <li key={row.id}>
-        <button className="sighting search-result-row" onClick={() => open(row.id)}>
-          <span>{row.camera}<small>Sighting #{row.id} · {row.captured_at ? 'LIVE' : 'REPLAY'}</small></span>
+        <button className="sighting search-result-row" aria-pressed={row.id === selected?.id} onClick={() => open(row.id)}>
+          <span>{numbers.has(row.id) && <span className="plate-result-pin">{numbers.get(row.id)}. </span>}
+            {row.camera}<small>Sighting #{row.id} · {row.captured_at ? 'LIVE' : 'REPLAY'}</small></span>
           <span>{captureTime(row)}{!row.observed_at && !row.captured_at && <small>Clip {timecode(row.timestamp_ms)}</small>}</span>
           <span><span>{reviewText(row)}</span><small>{labels[row.read_status]}</small></span>
         </button>
       </li>)}</ul></> : <p className="empty">No sightings match this plate.</p>}
-      {more && <button className="more" disabled={busy} onClick={() => void search(searched, rows.at(-1)?.id)}>Load older sightings</button>}
+      {more && <button className="more" disabled={busy} onClick={() => void search(applied, rows.at(-1)?.id)}>Load older sightings</button>}
     </section>}
   </>
 }
@@ -342,7 +445,7 @@ export function Watchlist({ access, unlockReview, lockReview }: {
       setReady(false); setSaved('')
       lockReview(); setRows([]); setNext(null); setError('')
     }}>Lock review access</button>}</PageHeading>
-    {!access ? <AccessForm label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
+    {!access ? <AccessForm permission="review" label="Review access token" purpose="Unlock incident decisions and watchlist management for this session."
       unlock={unlockReview} /> : <>
       {error && <Feedback>{error}</Feedback>}
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}

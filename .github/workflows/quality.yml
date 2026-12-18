@@ -1,0 +1,35 @@
+name: TRAXIS release checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt playwright
+          python -m playwright install --with-deps chromium
+          npm --prefix frontend ci
+      - name: Prepare disposable TLS PostgreSQL
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "CREATE ROLE traxis_test LOGIN SUPERUSER"
+          cluster=$(pg_lsclusters -h | awk 'NR==1 {print $1"/"$2}')
+          conf=/etc/postgresql/$cluster
+          sudo sed -i '1ihostssl all traxis_test 127.0.0.1/32 trust' "$conf/pg_hba.conf"
+          echo "port = 55432" | sudo tee -a "$conf/postgresql.conf"
+          sudo systemctl restart postgresql
+      - name: Test application and browser workflows
+        run: |
+          export TRAXIS_BUILD_SHA=$GITHUB_SHA
+          npm --prefix frontend run build
+          TRAXIS_TEST_RESTORE=1 python scripts/check_release.py

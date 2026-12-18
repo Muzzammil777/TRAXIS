@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -23,7 +24,14 @@ API = "http://127.0.0.1:8002"
 UI = "http://127.0.0.1:5174"
 LEGACY_LOCATION = "Original reported location fixture"
 REPORTED_LOCATION = "Fixture library"
-LOCAL_POSTGRES = "host=127.0.0.1 port=55432 user=traxis_test sslmode=require"
+POSTGRES_PORT = int(os.getenv("TRAXIS_TEST_POSTGRES_PORT", "55432"))
+LOCAL_POSTGRES = f"host=127.0.0.1 port={POSTGRES_PORT} user=traxis_test sslmode=require"
+
+
+def browser_options():
+    if executable := os.getenv("TRAXIS_TEST_CHROMIUM"):
+        return {"executable_path": executable}
+    return {"channel": "msedge"} if os.name == "nt" else {}
 
 
 def auth(role):
@@ -66,6 +74,12 @@ def stop_process(proc):
 
 @contextmanager
 def server(command, cwd, env, url):
+    target = httpx.URL(url)
+    if target.host != '127.0.0.1':
+        raise ValueError('Fixture servers must use loopback.')
+    with socket.socket() as probe:
+        if probe.connect_ex((target.host, target.port)) == 0:
+            raise RuntimeError(f"Fixture port {target.port} is already occupied.")
     proc = subprocess.Popen(command, cwd=cwd, env=env)
     try:
         deadline = monotonic() + 35
@@ -91,7 +105,7 @@ def database(evidence):
                 connection.execute(sql.SQL("create role {} nologin").format(sql.Identifier(role)))
         connection.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
     try:
-        settings = dict(os.environ, DATABASE_URL=f"postgresql://traxis_test@127.0.0.1:55432/{name}?sslmode=require",
+        settings = dict(os.environ, DATABASE_URL=f"postgresql://traxis_test@127.0.0.1:{POSTGRES_PORT}/{name}?sslmode=require",
                         SUPABASE_URL="https://fixture.invalid", SUPABASE_STORAGE_BUCKET="fixture",
                         SUPABASE_SECRET_KEY="fixture-storage", TRAXIS_FRONTEND_ORIGIN=UI, VITE_API_URL=API,
                         TRAXIS_REVIEWER_NAME="Fixture operator", TRAXIS_TEST_EVIDENCE=evidence,
@@ -294,7 +308,7 @@ def main():
         with httpx.Client(base_url=API + "/api/", timeout=15) as client:
             with server(backend, ROOT, env, API + "/api/health"), server(frontend, ROOT / "frontend", env, UI):
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(channel="msedge", headless=True)
+                    browser = playwright.chromium.launch(**browser_options(), headless=True)
                     page = browser.new_page(timezone_id="Asia/Kolkata")
                     page.route("https://tiles.openfreemap.org/**", lambda route: route.abort())
                     case_id, details, dismissed, sighting, north, first = test_workflow(page, client)

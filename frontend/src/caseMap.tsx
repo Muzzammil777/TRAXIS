@@ -19,14 +19,16 @@ function initialCenter(): Coordinates | undefined {
 }
 
 type MapEntry = Pick<Sighting, 'id' | 'camera' | 'latitude' | 'longitude'>
+export type SightingConnection = [Coordinates, Coordinates]
 
 export default function CaseMap({ entries, selection, select, label = 'Confirmed camera positions',
-  fallbackHelp = 'You can still use the timeline.' }: {
+  fallbackHelp = 'You can still use the timeline.', connections }: {
   entries: MapEntry[]
   selection: MapSelection | null
   select: (id: number) => void
   label?: string
   fallbackHelp?: string
+  connections?: SightingConnection[]
 }) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
@@ -47,7 +49,7 @@ export default function CaseMap({ entries, selection, select, label = 'Confirmed
   useEffect(() => {
     if (!container.current || !groups.length) return
     setStatus('loading')
-    const center = initialCenter()
+    const center = connections === undefined ? initialCenter() : undefined
     let view: MapLibreMap
     try {
       view = new MapLibreMap({
@@ -63,9 +65,21 @@ export default function CaseMap({ entries, selection, select, label = 'Confirmed
     map.current = view
     let failed = false
     const timeout = window.setTimeout(() => setStatus(current => current === 'loading' ? 'basemap' : current), 15000)
+    if (connections?.length) view.on('style.load', () => {
+      view.addSource('observed-sightings', {
+        type: 'geojson',
+        data: { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: connections } },
+      })
+      view.addLayer({
+        id: 'observed-sighting-links', type: 'line', source: 'observed-sightings',
+        paint: { 'line-color': '#16958e', 'line-width': 3, 'line-dasharray': [2, 1.5] },
+      })
+    })
     view.on('error', () => {
+      const useFallback = !failed && !!connections?.length && !view.getSource('observed-sightings')
       failed = true
       setStatus('basemap')
+      if (useFallback) view.setStyle({ version: 8, sources: {}, layers: [] })
     })
     view.on('webglcontextlost', () => setStatus('graphics'))
     view.on('idle', () => {
@@ -109,7 +123,7 @@ export default function CaseMap({ entries, selection, select, label = 'Confirmed
       map.current = null
       view.remove()
     }
-  }, [groups, select])
+  }, [groups, select, connections])
 
   useEffect(() => {
     buttons.current.forEach((button, id) => button.setAttribute('aria-pressed', String(id === selection?.id)))

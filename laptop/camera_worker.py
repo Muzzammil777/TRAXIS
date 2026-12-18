@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
-from types import SimpleNamespace
+from upload_queue import UploadQueue
 from urllib.parse import urlsplit
 from uuid import uuid4
 from zipfile import ZipFile
@@ -76,29 +76,20 @@ def queue_sighting(config, track, digest, captured_at, _last_ms):
     temporary.replace(target)
 
 
-def uploader(base_url, token, stopped):
+def uploader(base_url, token, stopped, queue):
     with api_client(base_url, token, 12) as client:
         while not stopped.is_set():
-            for path in sorted(SPOOL.glob("*.zip"), key=lambda item: item.stat().st_mtime):
-                if stopped.is_set():
-                    return
-                try:
-                    with ZipFile(path) as archive:
-                        data = json.loads(archive.read("metadata.json"))
-                        candidate = SimpleNamespace(vehicle=archive.read("vehicle.jpg"),
-                            plate=archive.read("plate.jpg") if "plate.jpg" in archive.namelist() else None)
-                    reply = submit(client, data, candidate)
-                except RuntimeError as error:
-                    if "(HTTP 409)" in str(error) or "(HTTP 422)" in str(error):
-                        path.replace(path.with_suffix(".rejected"))
-                        print("A passage was rejected. Its evidence remains in the laptop spool.", flush=True)
-                    else:
-                        print("Sightings are queued locally. The API upload will be retried.", flush=True)
-                        break
-                else:
-                    path.unlink()
-                    print(f"Camera {data['camera_id']} saved sighting {reply['id']}.", flush=True)
-            stopped.wait(1)
+            stopped.wait(queue.drain(client, submit, stopped))
+
+
+def heartbeat(base_url, token, stopped, queue):
+    with api_client(base_url, token, 4) as client:
+        while not stopped.is_set():
+            try:
+                client.post("api/agent/heartbeat", json=queue.telemetry()).raise_for_status()
+            except (httpx.HTTPError, OSError):
+                pass
+            stopped.wait(5)
 
 
 def api_client(base_url, token, timeout):
@@ -117,7 +108,8 @@ def preview_jpeg(image):
 
 
 class CameraRun:
-    def __init__(self, config, base_url, token, *, save_sighting=queue_sighting):
+    def __init__(self, config, base_url, token, *, save_sighting=queue_sighting, track_type=Track):
+        self.track_type = track_type
         self.config = config
         self.save_sighting = save_sighting
         self.run_id = uuid4().hex
@@ -131,6 +123,8 @@ class CameraRun:
         self.latest = None
         self.pending = None
         self.state = "connecting"
+        self.reason = None
+        self.reconnects = self.malformed_frames = 0
         self.started = monotonic()
         self.finished = None
         self.processed = self.dropped = 0
@@ -146,10 +140,15 @@ class CameraRun:
         with self.lock:
             self.latest = frame
             self.state = "tested" if self.testing else "running"
+            self.reason = None
             if not self.testing and timestamp_ms - self.last_sample >= 1000 / self.rate - 1:
                 self.dropped += int(self.pending is not None)
                 self.pending = frame
                 self.last_sample = timestamp_ms
+
+    def malformed(self):
+        with self.lock:
+            self.malformed_frames += 1
 
     def read(self):
         if not self.live:
@@ -164,13 +163,14 @@ class CameraRun:
             except (ValueError, OSError, cv2.error):
                 with self.lock:
                     self.state = "unavailable"
+                    self.reason = "replay_unavailable"
             return
 
         digest = sha256(self.run_id.encode()).hexdigest()
         previous = None
         while not self.stop.is_set():
             try:
-                for image in mjpeg_frames(self.config["source_ref"], self.stop):
+                for image in mjpeg_frames(self.config["source_ref"], self.stop, self.malformed):
                     if previous is not None and previous.shape == image.shape and (image == previous).all():
                         continue
                     previous = image
@@ -178,10 +178,16 @@ class CameraRun:
                     self.index += 1
                     if self.testing:
                         return
+            except CameraSourceError as error:
+                reason = error.status
             except (ValueError, OSError, httpx.HTTPError, httpx.InvalidURL, cv2.error):
-                pass
+                reason = "no_frame"
+            else:
+                reason = "no_frame"
             with self.lock:
                 self.state = "stale" if self.latest is not None else "unavailable"
+                self.reconnects += 1
+                self.reason = reason
             self.stop.wait(1)
 
     def publish(self, base_url, token):
@@ -199,6 +205,7 @@ class CameraRun:
                     elapsed = (self.finished or now) - self.started
                     payload = {
                         "revision": self.config["revision"], "run_id": self.run_id, "status": status,
+                        "reason": self.reason, "reconnects": self.reconnects, "malformed_frames": self.malformed_frames,
                         "sequence": frame.index + 1 if frame else 0, "frame_at": frame.at.isoformat() if frame else None,
                         "frame_age_ms": age, "processed": self.processed, "dropped": self.dropped,
                         "elapsed_s": elapsed, "rate_hz": self.processed / max(.001, elapsed),
@@ -249,7 +256,7 @@ class CameraRun:
                 continue
             track_id = int(track_id)
             if track_id not in self.tracks:
-                self.tracks[track_id] = (Track(track_id, frame.index, frame.timestamp_ms, frame.index),
+                self.tracks[track_id] = (self.track_type(track_id, frame.index, frame.timestamp_ms, frame.index),
                                          frame.timestamp_ms, frame.digest, frame.at)
             track, _, digest, best_at = self.tracks[track_id]
             best = track.best
@@ -335,8 +342,16 @@ def main():
     if args.wait_for_api:
         print("Checking the TRAXIS API before loading camera models.", flush=True)
     with api_client(args.api, token, 8) as client:
+        failure = "The TRAXIS API is unavailable. Check the API window."
         while True:
             try:
+                health = client.get("api/ready")
+                if health.status_code == 503 and "schema_migration_required" in health.text:
+                    failure = "The TRAXIS database needs a migration. Run Alembic upgrade head against this API's database."
+                elif health.status_code == 503:
+                    failure = "API dependencies unavailable. Check database and private evidence storage."
+                if health.status_code != 404:  # Legacy API
+                    health.raise_for_status()
                 client.get("api/agent/cameras").raise_for_status()
                 break
             except httpx.HTTPStatusError as error:
@@ -346,7 +361,7 @@ def main():
                 pass
             remaining = deadline - monotonic()
             if remaining <= 0:
-                parser.error("The TRAXIS API is unavailable. Check the API window.")
+                parser.error(failure)
             sleep(min(1, remaining))
     cv2.setNumThreads(1)
     models = load_models()
@@ -356,7 +371,9 @@ def main():
     active = {}
     Thread(target=get_config, args=(args.api, token, cancelled, snapshot), daemon=True).start()
     Thread(target=connection_tests, args=(args.api, token, cancelled), daemon=True).start()
-    Thread(target=uploader, args=(args.api, token, cancelled), daemon=True).start()
+    queue = UploadQueue(SPOOL)
+    for task in (heartbeat, uploader):
+        Thread(target=task, args=(args.api, token, cancelled, queue), daemon=True).start()
     print("Camera worker ready. Start and test cameras from Settings.", flush=True)
     try:
         while not cancelled.wait(.02):

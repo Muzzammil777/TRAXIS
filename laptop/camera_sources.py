@@ -68,7 +68,7 @@ def mjpeg_url(reference):
     return url, auth
 
 
-async def mjpeg_images(reference, stopped):
+async def mjpeg_images(reference, stopped, malformed=lambda: None):
     url, auth = mjpeg_url(reference)
     buffer = bytearray()
     previous = None
@@ -98,7 +98,14 @@ async def mjpeg_images(reference, stopped):
                     if start:
                         del buffer[:start]
                     end = buffer.find(b"\xff\xd9", 2)
+                    # Resynchronise when a truncated multipart frame eats the next JPEG.
+                    restart = buffer.find(b"\xff\xd8", 2, end if end >= 0 else len(buffer))
+                    if restart >= 0 and b"Content-Type:" in buffer[:restart]:
+                        malformed()
+                        del buffer[:restart]
+                        continue
                     if end > 6_000_000 or (end < 0 and len(buffer) > 6_000_000):
+                        malformed()
                         raise CameraSourceError("no_frame")
                     if end < 0:
                         break
@@ -107,7 +114,9 @@ async def mjpeg_images(reference, stopped):
                     if data == previous:
                         continue
                     frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-                    if frame is not None:
+                    if frame is None:
+                        malformed()
+                    else:
                         previous = data
                         last_frame = monotonic()
                         yield frame
@@ -125,9 +134,9 @@ async def read_first_mjpeg_frame(reference, stopped):
             raise CameraSourceError("no_frame") from None
 
 
-def mjpeg_frames(reference, stopped):
+def mjpeg_frames(reference, stopped, malformed=lambda: None):
     loop = asyncio.new_event_loop()
-    frames = mjpeg_images(reference, stopped)
+    frames = mjpeg_images(reference, stopped, malformed)
     try:
         while not stopped.is_set():
             try:

@@ -16,6 +16,7 @@ const networkLabels = {
 export type Observation = Sighting & {
   elapsed_seconds: number | null
   network_status?: keyof typeof networkLabels
+  capture_order_uncertain?: boolean
 }
 const CaseMap = lazy(() => import('./caseMap'))
 
@@ -69,6 +70,7 @@ export function Timeline({ entries, open, token, actions, details, initialSighti
       <ol ref={timeline}>{entries.map((row, index) => <li key={row.id}>
         {index > 0 && row.elapsed_seconds !== null && <p className="timeline-interval">{elapsed(row.elapsed_seconds)}</p>}
         {row.network_status && <p className="timeline-network">{networkLabels[row.network_status]}</p>}
+        {row.capture_order_uncertain && <p className="timeline-network">Capture order uncertain · shared timestamp</p>}
         <button aria-pressed={row.id === selected?.id} onClick={() => setSelection({ id: row.id, focus: true })}>
           <strong>{index + 1}. {row.camera}</strong>
           <span>{row.location ?? 'Camera location unavailable'}</span>

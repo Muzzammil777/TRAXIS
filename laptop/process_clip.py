@@ -96,6 +96,9 @@ class Track:
     best: Candidate | None = None
     confident_reads: set[str] = field(default_factory=set)
 
+    def sample(self, candidate, plate, vehicle, frame):
+        """Optional offline evaluation hook. Never retain extra frames in the worker."""
+
     def observe(self, frame, vehicle, candidate, detector, ocr):
         self.frame_count += 1
         results = detector.predict(vehicle)
@@ -116,6 +119,7 @@ class Track:
                     if candidate.normalized and (candidate.ocr_confidence or 0) >= OCR_REVIEW_THRESHOLD:
                         self.confident_reads.add(candidate.normalized)
                 break
+        self.sample(candidate, plate, vehicle, frame)
         if self.best is None or candidate.rank() > self.best.rank():
             # The detection box is useful for OCR, but can enclose only part of a vehicle.
             candidate.vehicle = jpeg(frame)
