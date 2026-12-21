@@ -31,3 +31,42 @@ For an authorized backup, establish a quiet window for ingestion and staff write
 ## TRAXIS 2.0 schema gate
 
 The API at this checkpoint requires the complete Alembic head `0018_evaluation_reports`. Investigation matching is part of ordinary ingest and depends on `0010_investigations` even when every optional feature is off. Sighting intake checks the same readiness gate as `/api/ready` before saving evidence. Validate migrations and restoration with disposable databases. Keep the hosted stack on its existing version until a separate approved release can meet the migration and recovery prerequisites.
+
+### Complete migration chain
+
+| Revision | Schema area |
+|---|---|
+| `0001_sightings` | Sighting and evidence metadata |
+| `0002_operations` | Locations, cameras and live capture |
+| `0003_camera_deletion` | Camera removal and historical observations |
+| `0004_watchlist_review` | Watchlist, incidents and decisions |
+| `0005_owner_email_closure` | Verified email, notifications and recovery |
+| `0006_traffic_camera_links` | Camera connections and traffic |
+| `0007_citizen_reports` | Citizen intake |
+| `0008_plate_corrections` | Reviewed OCR corrections |
+| `0009_staff_and_holds` | Named staff, access audit and retention holds |
+| `0010_investigations` | Historical searches and ingest matching |
+| `0011_appearance_search` | Photo embeddings and jobs |
+| `0012_camera_intelligence` | Calibration, health and historic coverage |
+| `0013_casework` | Assignments, diary and handover |
+| `0014_citizen_portal` | One-time codes, sessions and reporter updates |
+| `0015_traffic_categories` | Detector categories |
+| `0016_citizen_attachments` | Private supporting images |
+| `0017_parking_baselines` | Directional gate assignments and attested occupancy |
+| `0018_evaluation_reports` | Aggregate benchmark records |
+
+### Feature switches and prerequisites
+
+| Setting | Behavior |
+|---|---|
+| Settings → **Demo Mode** | Off on each dashboard start. Administrator switch starts the bundled browser-only presentation. |
+| `TRAXIS_PHOTO_SEARCH` | Off unless set to `1`. Requires named case staff, the CPU worker and matching MobileNet ONNX model. Existing pgvector support is optional. |
+| `TRAXIS_CAMERA_INTELLIGENCE` | Off unless set to `1`. Enables recording camera history. Forecasts require at least three comparable weeks. Parking requires calibrated gates and a current attested baseline. |
+| `TRAXIS_CITIZEN_CODE_SECRET` | Unset by default. Set a secret of at least 32 characters to enable private reporter tracking, staff-issued codes, updates and attachments. |
+| `TRAXIS_RESEND_API_KEY`, `TRAXIS_EMAIL_FROM`, `TRAXIS_CONTROL_ROOM_CONTACT`, `TRAXIS_OBSERVATION_TIME_ZONE` | Provider credentials, routing and time zone for configured email. Local release tests use a mock provider. |
+| `TRAXIS_AUTH_MODE`, `TRAXIS_SUPABASE_PUBLISHABLE_KEY` | Default mode is `legacy`. Use `hybrid` or `staff` with the publishable key for named sign-in. |
+| `TRAXIS_REVIEW_SLA_MINUTES` | Defaults to 30 minutes. Controls the overdue review indicator. |
+| `TRAXIS_RETENTION_DAYS` | Unset by default. A value enables administrator retention previews. |
+| `VITE_CASE_MAP_STYLE_URL`, `VITE_CASE_MAP_CENTER`, `VITE_CASE_MAP_ZOOM`, `VITE_LOCATION_SEARCH_URL` | Optional map and search configuration. Browser fixtures supply local responses or block external calls. |
+
+The release suite uses fictional data and disposable PostgreSQL. It checks schema upgrades, a fixture-only restore, refusal of ingest against a schema older than 0010, case ordering, review permissions, browser exports, private attachments, mock notifications, traffic suppression and forecast and parking prerequisites. Separate release evidence is still needed for physical camera coverage, clock alignment, uninterrupted load and reconnect tests, labelled OCR and appearance accuracy, parking calibration, and forecast quality.

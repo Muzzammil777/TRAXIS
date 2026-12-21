@@ -71,7 +71,7 @@ def check_historical_ui(page, case_id, first, second, client):
     assert case["timeline"][1]["elapsed_seconds"] == 242 and not case["notifications"]
 
 
-def check_demo(page, output, reduced_motion):
+def check_demo(page, output, reduced_motion, stage=lambda: None):
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_label("Administrator access token").fill("fixture-admin")
     page.get_by_role("button", name="Unlock", exact=True).click()
@@ -105,16 +105,20 @@ def check_demo(page, output, reduced_motion):
     if reduced_motion == "no-preference":
         page.wait_for_function("Array.from(document.querySelectorAll('video')).every(video => video.currentTime > 0)")
     page.screenshot(path=output / f"demo-operations-{reduced_motion}.png" if output else None)
+    stage()
     page.clock.fast_forward(25_000)
     expect(page.get_by_role("heading", name="Citizen report")).to_be_visible()
+    stage()
     page.clock.fast_forward(20_000)
     expect(page.get_by_text("Decision 1 of 3", exact=False)).to_be_visible()
     page.clock.fast_forward(90_000)
     expect(page.get_by_role("button", name="Continue", exact=True)).to_be_disabled()
+    stage()
     page.get_by_label("10:00 to 10:20", exact=False).check()
     page.get_by_role("button", name="Continue", exact=True).click()
     for _ in range(2):
         page.get_by_role("button", name="Next", exact=True).click()
+    stage()
     for camera, decision in [("B", "Confirm"), ("A", "Confirm"), ("C", "Dismiss"), ("D", "Dismiss")]:
         page.get_by_role("button", name=f"{decision} Camera {camera}", exact=True).click()
     page.get_by_role("button", name="Continue", exact=True).click()
@@ -122,16 +126,20 @@ def check_demo(page, output, reduced_motion):
     expect(page.get_by_role("img", name="Camera B evidence")).to_be_visible()
     expect(page.get_by_text("4m 02s between verified observations.")).to_be_visible()
     page.screenshot(path=output / f"demo-map-{reduced_motion}.png" if output else None)
+    stage()
     page.get_by_role("button", name="Next", exact=True).click()
     expect(page.get_by_text("East Gate coverage gap")).to_be_visible()
+    stage()
     page.get_by_role("button", name="Next", exact=True).click()
     assert page.locator(".traffic-totals dd").all_text_contents() == ["4", "2", "1"]
+    stage()
     page.get_by_role("button", name="Next", exact=True).click()
     page.get_by_role("button", name="Next", exact=True).click()
     expect(page.get_by_role("button", name="Finish demo")).to_be_disabled()
     page.get_by_label("Verify recovery and close", exact=False).check()
     page.get_by_role("button", name="Finish demo").click()
     expect(page.get_by_text("Fictional case closed")).to_be_visible()
+    stage()
     page.clock.fast_forward(220_000)
     expect(page.get_by_role("button", name="Replay", exact=True)).to_be_visible()
     page.get_by_role("button", name="Replay", exact=True).click()
@@ -147,6 +155,9 @@ def main():
     backend = [sys.executable, str(ROOT / "scripts/check_milestone3.py"), "--server"]
     frontend = ["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5174", "--strictPort"]
     output = Path(os.environ["TRAXIS_SCREENSHOTS"]) if os.getenv("TRAXIS_SCREENSHOTS") else None
+    recording = Path(os.environ["TRAXIS_DEMO_RECORDING"]) if os.getenv("TRAXIS_DEMO_RECORDING") else None
+    if recording:
+        recording.parent.mkdir(parents=True, exist_ok=True)
     if output:
         output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="traxis-investigation-") as evidence, database(evidence) as env:
@@ -166,6 +177,23 @@ def main():
                         check_historical_ui(page, case_id, first, second, client)
                     check_demo(page, output, reduced_motion)
                     page.close()
+                if recording:
+                    # A fresh context records only the fictional walkthrough. Give
+                    # each verified scene real screen time for the backup video.
+                    with TemporaryDirectory(prefix="traxis-demo-video-") as video_dir:
+                        context = browser.new_context(viewport={"width": 1440, "height": 900},
+                                                      record_video_dir=video_dir,
+                                                      record_video_size={"width": 1440, "height": 900})
+                        page = context.new_page()
+                        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(
+                            (UI + "/", API + "/")) else route.abort())
+                        page.goto(UI)
+                        page.get_by_label("Evidence access token").fill("fixture-view")
+                        page.get_by_role("button", name="Unlock evidence").click()
+                        check_demo(page, output, "no-preference", stage=lambda: page.wait_for_timeout(2100))
+                        video = page.video
+                        context.close()
+                        video.save_as(recording)
                 browser.close()
     print("Historical backfill, late ingest, dedupe, ordered review and isolated Settings demo passed.")
 
