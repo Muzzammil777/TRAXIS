@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -17,6 +17,7 @@ from .camera_connections import Reference, live_reference
 from .db import Camera, CameraLink, Location, MissingCase, WatchlistEntry
 from .investigations import Window, create_investigation, lock_windows
 from .observations import plate_key
+from .camera_intelligence import FrameQuality, current_calibrations
 from .notifications import notification_history
 from .review import case_timeline
 
@@ -116,6 +117,9 @@ class CaseInput(CaseVehicle):
 
 
 class Telemetry(BaseModel):
+    quality: FrameQuality | None = None
+    crossings_into: int = Field(default=0, ge=0)
+    crossings_out: int = Field(default=0, ge=0)
     reconnects: int = Field(default=0, ge=0)
     malformed_frames: int = Field(default=0, ge=0)
     revision: int = Field(ge=0)
@@ -244,12 +248,23 @@ def update_camera_details(camera_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
         location = session.get(Location, body.location_id)
         if location is None:
             raise HTTPException(404, "Location not found.")
-        # Metadata changes can be applied without restarting the reader.
-        camera = session.scalar(update(Camera).where(Camera.id == camera_id, Camera.deleted_at.is_(None))
-                                .values(**body.model_dump()).returning(Camera))
-        if camera is None:
+        camera = session.get(Camera, camera_id, with_for_update=True)
+        if camera is None or camera.deleted_at is not None:
             raise HTTPException(404, "Camera not found.")
-        return private_json(camera_data(camera, location.name))
+        relocated = camera.location_id != location.id
+        camera.name, camera.location_id = body.name, location.id
+        calibration = current_calibrations(session, [camera_id]).get(camera_id) if relocated else None
+        calibration_changed = bool(calibration and any(calibration["configuration"].values()))
+        if calibration_changed:
+            camera.revision += 1
+            session.execute(text("""
+                INSERT INTO traxis.camera_calibrations (camera_id,revision,actor,configuration)
+                VALUES (:camera,:revision,:actor,jsonb_build_object('coverage_verified',false))
+            """), {"camera": camera_id, "revision": camera.revision, "actor": request.state.actor})
+        saved = camera_data(camera, location.name)
+    if calibration_changed:
+        update_preview_revision(request.app.state, camera_id, saved["revision"], saved["mode"])
+    return private_json(saved)
 
 
 @router.post("/cameras/{camera_id}/mode", dependencies=[Depends(can_admin)])
@@ -297,6 +312,11 @@ def agent_cameras(request: Request):
     state = request.app.state
     with Session(state.engine) as session:
         rows = [camera_data(camera, location, agent=True) for camera, location in session.execute(cameras_query())]
+        profiles = current_calibrations(session, [row["id"] for row in rows])
+        for row in rows:
+            if row["id"] in profiles:
+                row["calibration"] = profiles[row["id"]]["configuration"]
+
     with state.preview_lock:
         for row in rows:
             current = state.camera_revisions.get(row["id"])

@@ -4,6 +4,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { labels, localDateTime, readJson, readWithDeadline, request, sightingTime } from './api'
 import type { Sighting } from './api'
 import { StaffAccess } from './staffAccess'
+import { CameraCalibration } from './cameraIntelligence'
 import { Governance } from './governance'
 import { SystemHealth, workerLabels } from './systemHealth'
 import { CameraRegistration } from './cameraRegistration'
@@ -511,6 +512,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
                     min=".2" max="5" step=".1" required /></label>
                   <button disabled={busy}>Save rate</button>
                 </form>
+                <CameraCalibration id={config.id} admin={admin} view={token} onSaved={() => setAttempt(n => n + 1)} />
                 {config.source_type === 'replay' && <form className="camera-actions" onSubmit={event => {
                   event.preventDefault()
                   const value = new FormData(event.currentTarget).get('recording')

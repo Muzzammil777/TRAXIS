@@ -10,6 +10,7 @@ import { Cases } from './cases'
 import { confidence, EvidenceImage } from './evidence'
 import { Incidents, PlateSearch, Watchlist, reviewText } from './reviews'
 import type { ReviewAccess } from './reviews'
+import { CameraIntelligence } from './cameraIntelligence'
 import { Traffic } from './traffic'
 import { PageHeading } from './pageHeading'
 import { StaffAccess } from './staffAccess'
@@ -34,7 +35,7 @@ const PhotoSearch = lazy(() => import('./photoSearch').then(module => ({ default
 const DemoStory = lazy(() => import('./demo'))
 
 function App() {
-  const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Settings'] as const
+  const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Camera intelligence', 'Settings'] as const
   const [tab, setTab] = useState<typeof tabs[number]>('Operations')
   const [demo, setDemo] = useState(false)
   const [token, setToken] = useState('')
@@ -84,7 +85,7 @@ function App() {
   const [trafficOpened, setTrafficOpened] = useState(false)
   const [evidenceFromTraffic, setEvidenceFromTraffic] = useState(false)
   const active = detail ?? rows.find(row => row.id === selected)
-  const cameraState = useCameras(token, !demo && (tab === 'Operations' || tab === 'Settings'))
+  const cameraState = useCameras(token, !demo && (tab === 'Operations' || tab === 'Settings' || tab === 'Camera intelligence'))
 
   async function openSighting(id: number, fromTraffic = false) {
     const origin = tab
@@ -269,6 +270,7 @@ function App() {
           : tab === 'Cases' ? <Cases destination={caseDestination} clearDestination={() => setCaseDestination(null)} viewToken={token} openSighting={id => void openSighting(id)}
             review={review} unlockReview={unlockReview} token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />
           : tab === 'Watchlist' ? <Watchlist access={review?.token ?? ''} unlockReview={unlockReview} lockReview={() => setReview(null)} />
+          : tab === 'Camera intelligence' ? <CameraIntelligence token={token} cameras={cameraState.cameras} />
           : tab === 'Traffic' ? null
           : tab === 'Plate search' ? null : (
           <div className="workspace evidence-workspace">
