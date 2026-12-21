@@ -161,6 +161,8 @@ export function HistoricalInvestigation({ caseId, closed, access, viewToken, rev
           setRows({ ...page, items: [...rows.items, ...page.items] })
         })}>Load more candidates</button>}
       </>}
+      {run !== undefined && runs?.items.some(item => item.id === run && !item.plate_pattern.includes('?')) &&
+        <LookalikeReads key={run} path={path} access={access} viewToken={viewToken} />}
       {selected.length > 0 && <section aria-label="Evidence comparison">
         <h3>Compare evidence</h3>
         <label>Image zoom <input type="range" min="1" max="3" step=".25" value={zoom}
@@ -206,6 +208,44 @@ export function HistoricalInvestigation({ caseId, closed, access, viewToken, rev
         {untimed.items.length ? <ul>{untimed.items.map(item =>
           <li key={item.id}>{item.camera} · {captureTime(item)} · {item.raw_ocr}</li>)}</ul> : <p>No untimed matches.</p>}
       </section>}
+    </>}
+  </details>
+}
+
+
+function LookalikeReads({ path, access, viewToken }: { path: string; access: string; viewToken: string }) {
+  const [open, setOpen] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<{ items: Sighting[]; truncated: boolean }>()
+  const [selected, setSelected] = useState<number>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    setError('')
+    void readJson<NonNullable<typeof result>>(`${path}/lookalikes`, access, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setResult(data) })
+      .catch(err => { if (!controller.signal.aborted) setError(err.message) })
+    return () => controller.abort()
+  }, [open, path, access, attempt])
+  const evidence = result?.items.find(row => row.id === selected)
+  return <details className="panel control-form" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Check lookalike plate reads</summary>
+    {open && <>
+      <p>Check reads that differ by one easily confused letter or number within this search window. Inspect the saved plate crop before opening a review.</p>
+      {!result && !error && <Skeleton label="lookalike plate reads" />}
+      {error && <Feedback retry={() => setAttempt(value => value + 1)}>{error}</Feedback>}
+      {result && !result.items.length && <p>No lookalike reads match the search.</p>}
+      {result?.truncated && <p>Showing the first 30 reads. Narrow the window to view other candidates.</p>}
+      {result?.items.map(row => <div key={row.id} className="investigation-candidate">
+        <div><strong>{row.normalized_plate}</strong><p>{row.camera} · {captureTime(row)} · {labels[row.read_status]}</p></div>
+        <button type="button" aria-pressed={selected === row.id}
+          onClick={() => setSelected(current => current === row.id ? undefined : row.id)}>Inspect lookalike #{row.id}</button>
+      </div>)}
+      {evidence && <div className="comparison-image">
+        <EvidenceImage id={evidence.id} token={viewToken} kind="vehicle" />
+        {evidence.has_plate_crop && <EvidenceImage id={evidence.id} token={viewToken} kind="plate" />}
+      </div>}
     </>}
   </details>
 }

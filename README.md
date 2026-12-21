@@ -170,3 +170,9 @@ Import aggregate JSON in **Settings → Performance evaluations**. The workspace
 - Camera load: run `python scripts/summarize_feed_evaluation.py MEASUREMENT.json --source synthetic --window 1 > feed-aggregate.json` to summarize a local fixture measurement. It also accepts a single measurement object. Choose the source corresponding to the actual measurement.
 
 Run `python scripts/check_evaluation.py` with disposable PostgreSQL and Chromium.
+
+### Investigation read checks
+
+An exact saved historical search offers **Check lookalike plate reads**. It lists reads differing by one common OCR ambiguity inside the original time, location and camera filters. Inspect the plate crop before deciding whether to search that reading separately. These suggestions do not join the review queue.
+
+Cases flag a pair of confirmed, readable live observations with the same OCR plate, recorded within two seconds at cameras at least 500 metres apart. Check camera time, placement, and the saved images when this appears. This check excludes previously corrected reads and changes no case or review decisions. Run `python scripts/check_matching_advisories.py` with the local fixture setup.

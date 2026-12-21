@@ -17,6 +17,7 @@ export type Observation = Sighting & {
   elapsed_seconds: number | null
   network_status?: keyof typeof networkLabels
   capture_order_uncertain?: boolean
+  capture_consistency?: { compared_sighting_id: number; kind: 'simultaneous_read' }
 }
 const CaseMap = lazy(() => import('./caseMap'))
 
@@ -60,6 +61,9 @@ export function Timeline({ entries, open, token, actions, details, initialSighti
   }, [selected?.id])
   return <section className="case-timeline" aria-label="Confirmed camera sightings">
     <h3>Confirmed camera sightings</h3>
+    {entries.some(row => row.capture_consistency) && <p className="read-state uncertain">
+      Check camera clocks and plate evidence. This case has nearly simultaneous live reads at separated cameras.
+    </p>}
     {entries.length === 0 ? <>
       <p className="empty-timeline">No confirmed observations to map. Confirm a matching incident in Operations.</p>
       {details}
@@ -109,6 +113,9 @@ export function Timeline({ entries, open, token, actions, details, initialSighti
       {selected && <section className="trajectory-panel case-sighting-evidence" aria-label="Selected sighting evidence">
         <h4>Sighting #{selected.id} · {selected.camera}</h4>
         <p className="selection-caption">{captureTime(selected)} · {selected.captured_at ? 'LIVE' : 'REPLAY'}</p>
+        {selected.capture_consistency && <p className="read-state uncertain">
+          Compare with sighting #{selected.capture_consistency.compared_sighting_id} and verify both camera clocks.
+        </p>}
         <dl>
           <div className="ocr"><dt>Plate read</dt><dd>{selected.raw_ocr || labels[selected.read_status]}</dd>
             {selected.raw_ocr && selected.read_status !== 'readable' && <span className="read-state uncertain">

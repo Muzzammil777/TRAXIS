@@ -172,3 +172,37 @@ def candidates(case_id: Identifier, investigation_id: Identifier,
         sightings = {row.id: sighting_data(row) for row in session.scalars(select(Sighting).where(Sighting.id.in_(ids)))}
         items = [dict(row, sighting=sightings[row.sighting_id]) for row in rows[:PAGE_SIZE]]
     return private_json({"items": items, "next_after": rows[PAGE_SIZE - 1].incident_id if len(rows) > PAGE_SIZE else None})
+
+
+LOOKALIKE = {"O": "0", "0": "O", "I": "1", "1": "I", "B": "8", "8": "B", "S": "5", "5": "S"}
+
+
+def plate_variants(pattern):
+    if "_" in pattern:
+        return []
+    return [pattern[:index] + LOOKALIKE[char] + pattern[index + 1:]
+            for index, char in enumerate(pattern) if char in LOOKALIKE]
+
+
+@router.get("/{case_id}/{investigation_id}/lookalikes")
+def lookalikes(case_id: Identifier, investigation_id: Identifier, request: Request):
+    with Session(request.app.state.engine) as session:
+        search = session.execute(text("""
+            SELECT plate_pattern,started_at,ended_at,camera_id,location_name FROM traxis.investigations
+            WHERE id=:search AND case_id=:case
+        """), {"search": investigation_id, "case": case_id}).mappings().one_or_none()
+        if search is None:
+            raise HTTPException(404, "Investigation not found.")
+        variants = plate_variants(search.plate_pattern)
+        if not variants:
+            return private_json({"items": [], "truncated": False})
+        query = select(Sighting).where(
+            Sighting.plate_key.in_(variants), Sighting.observed_at >= search.started_at,
+            Sighting.observed_at < search.ended_at,
+        )
+        if search.camera_id is not None:
+            query = query.where(Sighting.camera_id == search.camera_id)
+        if search.location_name is not None:
+            query = query.where(Sighting.location_name == search.location_name)
+        rows = list(session.scalars(query.order_by(Sighting.observed_at, Sighting.id).limit(PAGE_SIZE + 1)))
+        return private_json({"items": [sighting_data(row) for row in rows[:PAGE_SIZE]], "truncated": len(rows) > PAGE_SIZE})
