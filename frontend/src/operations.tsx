@@ -248,6 +248,18 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
   const running = shown.filter(camera => camera.status === 'running').length
   const offline = shown.filter(camera => camera.status === 'stale' || camera.status === 'unavailable').length
   const cameraView = useRef<HTMLSelectElement>(null)
+  const wall = useRef<HTMLDivElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  useEffect(() => {
+    function changed() { setFullscreen(document.fullscreenElement === wall.current) }
+    document.addEventListener('fullscreenchange', changed)
+    return () => document.removeEventListener('fullscreenchange', changed)
+  }, [])
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement === wall.current) void document.exitFullscreen().catch(() => {})
+    else void wall.current?.requestFullscreen().catch(() => {})
+  }
 
   function changeView(id: number | null) {
     setFocusedId(id)
@@ -289,7 +301,9 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
         </select></label>
       </div>
     </section>
-    <div className="operations-layout"><div>
+    <div className="operations-layout"><div className="monitoring-wall" ref={wall}>
+      {ready && Boolean(shown.length) && document.fullscreenEnabled &&
+        <button className="monitor-fullscreen" onClick={toggleFullscreen}>{fullscreen ? 'Exit monitor fullscreen' : 'Fullscreen cameras'}</button>}
       {!ready ? !statusUnavailable && <Skeleton layout="wall" label="camera wall" /> : shown.length ? <>
       <div data-columns={columns} className={focused ? 'camera-wall camera-wall-focused' : 'camera-wall'}>{shown.map(camera =>
         <CameraTile key={camera.id} camera={camera} token={token} focused={camera.id === focused?.id} statusUnavailable={statusUnavailable}

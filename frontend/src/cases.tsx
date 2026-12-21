@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { captureTime, readJson, readWithDeadline, request } from './api'
 import { AccessForm } from './operations'
+import { CaseDiary, ShiftHandover } from './casework'
 import { CaseEmail } from './caseEmail'
-import { downloadRedactedCase } from './caseExport'
+import { downloadRedactedCase, printRedactedCase } from './caseExport'
 import type { CaseEmailData } from './caseEmail'
 import type { Observation } from './trajectory'
 import { HistoricalInvestigation, SearchWindowFields, searchWindow } from './investigations'
@@ -124,6 +125,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
     }} /> : <>
     {error && <Feedback>{error}</Feedback>}
     {createdId && <Feedback tone="success" dismiss={() => setCreatedId(null)}>Case #{createdId} opened.</Feedback>}
+    <ShiftHandover token={token} openCase={id => void openCase(id)} />
     <CitizenInbox access={token} viewToken={viewToken} onCaseOpened={id => void perform(async () => {
       await loadCases(token)
       setRecord(await readJson<CaseRecord>(`cases/${id}`, token))
@@ -213,7 +215,10 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
             </> : 'No confirmed camera sighting yet'}</dd></div>
           </dl>
           <div>
-            <button type="button" onClick={() => downloadRedactedCase(record)}>Download redacted summary</button>
+            <div className="camera-actions">
+              <button type="button" onClick={() => downloadRedactedCase(record)}>Download redacted summary</button>
+              <button type="button" onClick={() => printRedactedCase(record)}>Print redacted summary</button>
+            </div>
             <p>Includes confirmed sighting times, but no plates, locations, images, or owner details.</p>
           </div>
           <HistoricalInvestigation key={record.id} caseId={record.id} closed={Boolean(record.closed_at)}
@@ -222,6 +227,8 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
               const updated = await readJson<CaseRecord>(`cases/${record.id}`, token)
               setRecord(current => current?.id === updated.id ? updated : current)
             }} />
+          <CaseDiary key={record.id} id={record.id} token={token} closed={Boolean(record.closed_at)}
+            sightings={record.timeline} openSighting={openSighting} />
           <CaseEmail key={record.id} record={record} access={token} viewToken={viewToken} open={openSighting}
             initialSightingId={destination?.id === record.id ? destination.sightingId : undefined}
             report={<dl className="case-summary">

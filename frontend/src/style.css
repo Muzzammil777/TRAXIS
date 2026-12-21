@@ -604,3 +604,10 @@ dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-heig
 .coverage-grid [data-status="outage"] { background: #d38a68; }
 .coverage-grid [data-status="availability_unknown"] { background: #847ca5; }
 .calibration-region { position: absolute; inset: 0; background: #62d7b84a; pointer-events: none; }
+.case-activity { list-style: none; padding: 0; }
+.case-activity li { padding-block: .65rem; border-bottom: 1px solid var(--line); }
+.case-activity small { color: var(--muted); }
+.case-activity p { margin-block: .3rem; }
+.monitoring-wall:fullscreen { background: #101f29; overflow: auto; padding: 1rem; }
+.monitor-fullscreen { margin-bottom: .6rem; }
+.case-print-frame { position: absolute; width: 1px; height: 1px; border: 0; clip-path: inset(50%); }

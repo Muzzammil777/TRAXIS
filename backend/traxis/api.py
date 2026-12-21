@@ -27,6 +27,7 @@ from .governance import router as governance_router
 from .camera_intelligence import router as camera_intelligence_router, sample_camera_history
 from .camera_connections import router as camera_connections_router
 from .case_actions import router as case_actions_router
+from .casework import router as casework_router
 from .citizen_reports import ReportRate, router as citizen_reports_router
 from .db import Camera, Location, Sighting
 from .operations import router
@@ -144,6 +145,7 @@ app.include_router(camera_connections_router)
 app.include_router(camera_intelligence_router)
 app.include_router(review_router)
 app.include_router(case_actions_router)
+app.include_router(casework_router)
 app.include_router(traffic_router)
 app.include_router(citizen_reports_router)
 

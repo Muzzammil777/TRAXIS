@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .auth import can_review, can_view
 from .camera_network import assess_connections
+from .config import review_minutes
 from .db import Incident, MissingCase, Notification, Sighting, WatchlistEntry
 from .notifications import notification_request
 from .observations import plate_key, sighting_data
@@ -144,6 +145,8 @@ def incident_data(row, category, case_id, sighting, closed_at, email_verified_at
         "case_open": case_id is not None and closed_at is None,
         "verified_email_available": case_id is not None and email_verified_at is not None,
         "notification_requested": notification_id is not None,
+        "review_overdue": row.status == "pending" and sighting.created_at <= datetime.now(timezone.utc) -
+            timedelta(minutes=review_minutes()),
     }
 
 
