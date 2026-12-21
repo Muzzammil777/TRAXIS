@@ -148,3 +148,9 @@ The citizen page supports English and Tamil, an optional last-seen pin, and an i
 In Traffic, open **Traffic patterns and coverage** to see vehicle categories, recorded location volumes, availability, comparable directional counts, and aggregate paired travel intervals. Older sightings without a detector class stay in **unknown**. Camera history requires `TRAXIS_CAMERA_INTELLIGENCE=1`. Trips are estimated from consecutive readable plate observations on configured directed links. Small groups are suppressed.
 
 Use `python scripts/check_citizen_portal.py` and `python scripts/check_traffic_insights.py` with disposable PostgreSQL and Chromium. The release suite also tests the built citizen shell and verifies that a stale schema blocks intake before storing evidence. The citizen fixture uses mock email, fictional reports and generated JPEGs.
+
+### Traffic estimates and parking
+
+Traffic patterns can plot passage volume at recorded camera positions and flag a longer observed median on an eligible link compared with the same window a week earlier. The next-hour live-volume baseline requires three comparable weeks with sufficient coverage and shows their observed range. Parking estimates require an administrator to attest a known occupancy and select calibrated directional gates. The estimate becomes unavailable when a gate stops reporting, its counters reset, or the baseline expires.
+
+Run `python scripts/check_traffic_insights.py` and `python scripts/check_traffic_estimates.py` with the disposable PostgreSQL and Chromium fixture setup.

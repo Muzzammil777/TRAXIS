@@ -25,7 +25,7 @@ WorldPoint = tuple[Longitude, Latitude]
 ImagePoint = tuple[Normalized, Normalized]
 SAMPLE_SECONDS = 10
 QUALITY_FIELDS = ("reconnects", "malformed_frames", "dropped", "rate_hz", "frame_age_ms", "quality",
-                  "crossings_into", "crossings_out", "run_id")
+                  "crossings_into", "crossings_out", "run_id", "revision")
 
 
 def orientation(a, b, c):

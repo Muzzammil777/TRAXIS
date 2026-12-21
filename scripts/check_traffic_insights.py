@@ -29,7 +29,9 @@ def sighting(client, camera, tag, plate, time, category):
 
 
 def seed(client, db):
-    locations = [post(client, "locations", "admin", {"name": name}) for name in ("Fixture campus", "Fixture library", "Fixture park")]
+    locations = [post(client, "locations", "admin",
+                      {"name": name, "longitude": 78.06 + index * .01, "latitude": 10.96 + index * .012})
+                 for index, name in enumerate(("Fixture campus", "Fixture library", "Fixture park"))]
     a, b, c = [post(client, "cameras", "admin", {
         "name": f"Fixture {letter}", "source_type": "mjpeg", "source_ref": "PHONE", "location_id": location["id"],
     }) for letter, location in zip("ABC", locations)]
@@ -41,6 +43,11 @@ def seed(client, db):
         for slot, camera in enumerate((a, b)):
             sighting(client, camera, 1500 + index * 2 + slot, f"FIXTURE{index}",
                      (beginning + timedelta(seconds=index * 12 + slot * 120)).isoformat(), "car")
+    for index in range(3):
+        earlier = beginning - timedelta(days=7, seconds=index)
+        for slot, camera in enumerate((a, b)):
+            sighting(client, camera, 1520 + index * 2 + slot, f"FIXTUREP{index}",
+                     (earlier + timedelta(seconds=10 + slot * 40)).isoformat(), "car")
     for slot, camera in enumerate((a, c)):
         sighting(client, camera, 1550 + slot, "FIXTUREPRIVATE",
                  (beginning + timedelta(seconds=slot * 90)).isoformat(), "bus")
@@ -60,7 +67,8 @@ def check_api(client):
     report = response.json()
     assert report["categories"] == [{"category": "bus", "passages": 2}, {"category": "car", "passages": 6}]
     assert report["transitions"] == [
-        {"origin": "Fixture A", "destination": "Fixture B", "pairs": 3, "median_seconds": 120.0, "p90_seconds": 120.0}
+        {"origin": "Fixture A", "destination": "Fixture B", "pairs": 3, "median_seconds": 120.0, "p90_seconds": 120.0,
+         "previous_median_seconds": 40.0, "possible_delay": True}
     ]
     camera = next(row for row in report["availability"] if row["name"] == "Fixture A")
     assert (camera["running"], camera["interrupted"], camera["unknown"], camera["entered"], camera["exited"]) == (2, 1, 57, 3, 1)
@@ -78,13 +86,18 @@ def check_ui(page):
     page.get_by_text("Traffic patterns and coverage", exact=True).click()
     expect(page.get_by_text("Fixture A → Fixture B", exact=True)).to_be_visible()
     expect(page.get_by_text("3 in · 1 out", exact=False)).to_be_visible()
+    expect(page.get_by_text("Possible delay", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Show geographic heatmap").click()
+    expect(page.get_by_text("Color intensity represents saved passages", exact=False)).to_be_visible(timeout=15000)
 
 
 def main():
     backend = [sys.executable, str(ROOT / "scripts/check_milestone3.py"), "--server"]
     frontend = ["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5178", "--strictPort"]
     with TemporaryDirectory(prefix="traxis-traffic-insights-") as evidence, database(evidence) as env:
-        env.update(VITE_API_URL=API, TRAXIS_FRONTEND_ORIGIN=UI, TRAXIS_TEST_API_PORT="8008")
+        map_url = UI + "/fixture-style.json"
+        env.update(VITE_API_URL=API, TRAXIS_FRONTEND_ORIGIN=UI, TRAXIS_TEST_API_PORT="8008",
+                   VITE_CASE_MAP_STYLE_URL=map_url)
         with server(backend, ROOT, env, API + "/api/health"), server(frontend, ROOT / "frontend", env, UI):
             with httpx.Client(base_url=API + "/api/", timeout=15) as client, sync_playwright() as playwright:
                 with psycopg.connect(env["DATABASE_URL"], autocommit=True) as db:
@@ -92,8 +105,17 @@ def main():
                 check_api(client)
                 browser = playwright.chromium.launch(**browser_options(), headless=True)
                 page = browser.new_page(timezone_id="UTC")
-                page.route("**/*", lambda route: route.continue_() if route.request.url.startswith((UI + "/", API + "/"))
-                           else route.abort())
+                def route_fixture(route):
+                    if route.request.url == map_url:
+                        route.fulfill(json={"version": 8, "sources": {}, "layers": [
+                            {"id": "background", "type": "background", "paint": {"background-color": "#101820"}},
+                        ]})
+                    elif route.request.url.startswith((UI + "/", API + "/")):
+                        route.continue_()
+                    else:
+                        route.abort()
+
+                page.route("**/*", route_fixture)
                 check_ui(page)
                 browser.close()
     print("Traffic classification, outage accounting, and aggregate transitions passed.")

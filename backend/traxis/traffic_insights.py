@@ -32,7 +32,7 @@ def analytics(request: Request, start: AwareDatetime, end: AwareDatetime, mode: 
             return private_json({"categories": [dict(row) for row in categories], "locations": [dict(row) for row in locations],
                                  "availability": [], "transitions": []})
         availability = live_availability(session, params, end - start)
-        transitions = session.execute(text("""
+        query = text("""
             WITH sequence AS (
                 SELECT plate_key,camera_id,observed_at,
                     lead(camera_id) OVER journey AS next_camera,
@@ -42,7 +42,8 @@ def analytics(request: Request, start: AwareDatetime, end: AwareDatetime, mode: 
                     AND read_status='readable' AND ocr_confidence>=.8 AND camera_id IS NOT NULL AND plate_key IS NOT NULL
                 WINDOW journey AS (PARTITION BY plate_key ORDER BY observed_at,id)
             )
-            SELECT origin.name AS origin, destination.name AS destination, count(*) AS pairs,
+            SELECT origin.id AS origin_id,destination.id AS destination_id,
+                   origin.name AS origin, destination.name AS destination, count(*) AS pairs,
                    percentile_cont(.5) WITHIN GROUP (ORDER BY extract(epoch FROM next_time-observed_at)) AS median_seconds,
                    percentile_cont(.9) WITHIN GROUP (ORDER BY extract(epoch FROM next_time-observed_at)) AS p90_seconds
             FROM sequence JOIN traxis.camera_links link ON link.from_camera_id=sequence.camera_id AND link.to_camera_id=sequence.next_camera
@@ -51,9 +52,19 @@ def analytics(request: Request, start: AwareDatetime, end: AwareDatetime, mode: 
             WHERE next_time>observed_at AND next_time-observed_at<=interval '60 minutes'
             GROUP BY origin.id,destination.id HAVING count(DISTINCT sequence.plate_key)>=3
             ORDER BY count(*) DESC,origin.name,destination.name LIMIT 50
-        """), params).mappings().all()
+        """)
+        transitions = session.execute(query, params).mappings().all()
+        candidates = session.execute(query, {"start": start - timedelta(days=7),
+                                             "end": end - timedelta(days=7)}).mappings().all() if transitions else []
+        previous = {(row.origin_id,row.destination_id): row.median_seconds for row in candidates}
+        changes = []
+        for row in transitions:
+            baseline = previous.get((row.origin_id,row.destination_id))
+            changes.append({key: row[key] for key in ("origin", "destination", "pairs", "median_seconds", "p90_seconds")} |
+                           {"previous_median_seconds": baseline,
+                            "possible_delay": baseline is not None and row.median_seconds >= max(1.5 * baseline, baseline + 30)})
     return private_json({"categories": [dict(row) for row in categories], "locations": [dict(row) for row in locations],
-                         "availability": availability, "transitions": [dict(row) for row in transitions]})
+                         "availability": availability, "transitions": changes})
 
 
 def live_availability(session, params, duration):

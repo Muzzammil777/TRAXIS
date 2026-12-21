@@ -40,6 +40,8 @@ from .readiness import Readiness
 from .storage import EvidenceStore
 from .traffic import router as traffic_router
 from .traffic_insights import router as traffic_insights_router
+from .traffic_forecast import router as traffic_forecast_router
+from .parking import router as parking_router
 
 
 @asynccontextmanager
@@ -154,6 +156,8 @@ app.include_router(case_actions_router)
 app.include_router(casework_router)
 app.include_router(traffic_router)
 app.include_router(traffic_insights_router)
+app.include_router(traffic_forecast_router)
+app.include_router(parking_router)
 app.include_router(citizen_reports_router)
 app.include_router(citizen_portal_router)
 
