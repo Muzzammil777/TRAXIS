@@ -1,0 +1,23 @@
+.demo-shell:fullscreen { overflow: auto; background: var(--surface, #0b1923); }
+.demo-masthead .identity { display: flex; align-items: center; gap: .8rem; }
+.demo-badge { color: #f8d78f; font-size: .72rem; font-weight: 700; letter-spacing: .09em; border: 1px solid #9b7841; border-radius: 5px; padding: .3rem .45rem; }
+.demo-progress, .demo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.demo-progress { margin-block: 0 1rem; }
+.demo-progress span { font-size: .84rem; padding: .38rem .6rem; color: var(--muted); }
+.demo-progress [aria-current] { border-bottom: 2px solid var(--teal); color: var(--teal); }
+.demo-caption { color: var(--muted); margin-block: 0 1rem; }
+.demo-wall video, .demo-receipt img, .demo-map-layout img { width: 100%; display: block; border-radius: 6px; }
+.demo-wall video { aspect-ratio: 16/9; background: #182a35; }
+.demo-receipt { max-width: 40rem; }
+.demo-controls { padding: .7rem .9rem; margin-top: 1rem; justify-content: space-between; }
+.demo-decision { max-width: 42rem; }
+.demo-map-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(14rem, 1fr); gap: .9rem; align-items: start; }
+.demo-map { position: relative; aspect-ratio: 20/11; border-radius: 8px; overflow: hidden; background: #223d42; border: 1px solid var(--line); }
+.demo-campus { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; padding: 1rem; }
+.demo-campus span { display: grid; place-items: center; background: #2b4a47; border-radius: .75rem; color: #abc8c3; font-size: .8rem; }
+.demo-route { position: absolute; transform-origin: 0 50%; border-top: 3px dashed #94dfd2; }
+.demo-pin { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; width: 2.25rem; height: 2.25rem; padding: 0; background: #183f43; }
+.demo-pin[aria-pressed="true"], .demo-candidates button[aria-pressed="true"] { background: var(--teal); color: #0b2427; }
+.demo-coverage-gap { position: absolute; left: 59%; top: 12%; width: 32%; height: 31%; border: 2px dashed #e0ac6f; background: repeating-linear-gradient(45deg, transparent 0 7px, #dfa96c38 8px 12px); border-radius: 1rem; }
+.demo-zoom { display: flex; align-items: center; gap: .6rem; margin-bottom: .8rem; }
+@media (max-width: 700px) { .demo-map-layout { grid-template-columns: 1fr; } }

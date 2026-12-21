@@ -7,6 +7,8 @@ import { CaseEmail } from './caseEmail'
 import { downloadRedactedCase } from './caseExport'
 import type { CaseEmailData } from './caseEmail'
 import type { Observation } from './trajectory'
+import { HistoricalInvestigation, SearchWindowFields, searchWindow } from './investigations'
+import type { ReviewAccess } from './reviews'
 import { CitizenInbox } from './citizenInbox'
 import { PageHeading } from './pageHeading'
 
@@ -24,8 +26,9 @@ type CaseRecord = CaseEmailData & {
 
 type CaseSummary = Pick<CaseRecord, 'id' | 'plate' | 'reported_at' | 'last_known_location' | 'closed_at'>
 
-export function Cases({ openSighting, viewToken, token, setToken, destination, clearDestination }: {
+export function Cases({ openSighting, viewToken, token, setToken, destination, clearDestination, review, unlockReview }: {
   openSighting: (id: number) => void; viewToken: string; token: string; setToken: (value: string) => void
+  review: ReviewAccess | null; unlockReview: (token: string) => Promise<void>
   destination: { id: number; sightingId: number } | null; clearDestination: () => void
 }) {
   const [ready, setReady] = useState(false)
@@ -96,7 +99,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
           plate: form.get('plate'), vehicle_description: form.get('vehicle_description'),
           reported_at: new Date(String(form.get('reported_at'))).toISOString(),
           last_known_location: form.get('last_known_location'), owner_contact: form.get('owner_contact'),
-          contact_verified: form.has('contact_verified'),
+          contact_verified: form.has('contact_verified'), investigation: searchWindow(form),
       })
       const created: CaseRecord = await reply.json()
       const { id, plate, reported_at, last_known_location, closed_at } = created
@@ -121,7 +124,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
     }} /> : <>
     {error && <Feedback>{error}</Feedback>}
     {createdId && <Feedback tone="success" dismiss={() => setCreatedId(null)}>Case #{createdId} opened.</Feedback>}
-    <CitizenInbox access={token} onCaseOpened={id => void perform(async () => {
+    <CitizenInbox access={token} viewToken={viewToken} onCaseOpened={id => void perform(async () => {
       await loadCases(token)
       setRecord(await readJson<CaseRecord>(`cases/${id}`, token))
     })} />
@@ -187,6 +190,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
             </div>
             <label>Owner contact<input name="owner_contact" required maxLength={300} /></label>
             <label className="checkbox"><input name="contact_verified" type="checkbox" required /> I verified the owner contact.</label>
+            <SearchWindowFields viewToken={viewToken} />
             <button className="primary" disabled={busy}>Open case</button>
           </form>
         </details>
@@ -212,6 +216,12 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
             <button type="button" onClick={() => downloadRedactedCase(record)}>Download redacted summary</button>
             <p>Includes confirmed sighting times, but no plates, locations, images, or owner details.</p>
           </div>
+          <HistoricalInvestigation key={record.id} caseId={record.id} closed={Boolean(record.closed_at)}
+            access={token} viewToken={viewToken} review={review} unlockReview={unlockReview}
+            refreshCase={async () => {
+              const updated = await readJson<CaseRecord>(`cases/${record.id}`, token)
+              setRecord(current => current?.id === updated.id ? updated : current)
+            }} />
           <CaseEmail key={record.id} record={record} access={token} viewToken={viewToken} open={openSighting}
             initialSightingId={destination?.id === record.id ? destination.sightingId : undefined}
             report={<dl className="case-summary">

@@ -1,6 +1,6 @@
 import { Corrections } from './corrections'
-import { Feedback, Activity, ActivityContext } from './feedback'
-import { useEffect, useRef, useState } from 'react'
+import { Feedback, Activity, ActivityContext, Skeleton } from './feedback'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { labels, readJson, request, sightingTime } from './api'
@@ -30,9 +30,12 @@ function groupSightings(rows: Sighting[]) {
   )
 }
 
+const DemoStory = lazy(() => import('./demo'))
+
 function App() {
   const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Settings'] as const
   const [tab, setTab] = useState<typeof tabs[number]>('Operations')
+  const [demo, setDemo] = useState(false)
   const [token, setToken] = useState('')
   const [staffLogin, setStaffLogin] = useState(false)
   const [staff, setStaff] = useState<{ token: string; roles: string[]; name: string; expiresAt: number } | null>(null)
@@ -70,7 +73,7 @@ function App() {
   const [trafficOpened, setTrafficOpened] = useState(false)
   const [evidenceFromTraffic, setEvidenceFromTraffic] = useState(false)
   const active = detail ?? rows.find(row => row.id === selected)
-  const cameraState = useCameras(token, tab === 'Operations' || tab === 'Settings')
+  const cameraState = useCameras(token, !demo && (tab === 'Operations' || tab === 'Settings'))
 
   async function openSighting(id: number, fromTraffic = false) {
     const origin = tab
@@ -149,6 +152,7 @@ function App() {
   }
 
   function lock(revoke = true) {
+    setDemo(false)
     if (revoke && staff) void request('staff/logout', staff.token, AbortSignal.timeout(8000), {}).catch(() => {})
     setStaff(null)
     session.current += 1
@@ -169,6 +173,10 @@ function App() {
     setEvidenceFromTraffic(false)
     setTab('Operations')
   }
+
+  if (demo && token && admin) return <Suspense fallback={<main>
+    <Skeleton label="fictional demo" /><button onClick={() => setDemo(false)}>Return to Settings</button>
+  </main>}><DemoStory exit={() => setDemo(false)} /></Suspense>
 
   if (!token) {
     return (
@@ -244,9 +252,9 @@ function App() {
           incidents={<Incidents token={token} review={review} unlockReview={unlockReview}
             openCase={(id, sightingId) => { setError(''); setCaseDestination({ id, sightingId }); setTab('Cases') }} />} />
           : tab === 'Settings' ? <Settings statusUnavailable={Boolean(cameraState.error)} token={token} cameras={cameraState.cameras} showOperations={() => setTab('Operations')}
-            admin={admin} setAdmin={value => { if (session.current === currentSession) setAdmin(value) }} />
+            startDemo={() => setDemo(true)} admin={admin} setAdmin={value => { if (session.current === currentSession) setAdmin(value) }} />
           : tab === 'Cases' ? <Cases destination={caseDestination} clearDestination={() => setCaseDestination(null)} viewToken={token} openSighting={id => void openSighting(id)}
-            token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />
+            review={review} unlockReview={unlockReview} token={caseAccess} setToken={value => { if (session.current === currentSession) setCaseAccess(value) }} />
           : tab === 'Watchlist' ? <Watchlist access={review?.token ?? ''} unlockReview={unlockReview} lockReview={() => setReview(null)} />
           : tab === 'Traffic' ? null
           : tab === 'Plate search' ? null : (

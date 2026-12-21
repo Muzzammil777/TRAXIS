@@ -1,6 +1,7 @@
 import { Feedback, Skeleton } from './feedback'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { SearchWindowFields, searchWindow } from './investigations'
 import { readJson, request } from './api'
 
 type Report = {
@@ -14,7 +15,7 @@ type Report = {
   submitted_at: string
 }
 
-export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseOpened: (id: number) => void }) {
+export function CitizenInbox({ access, viewToken, onCaseOpened }: { access: string; viewToken: string; onCaseOpened: (id: number) => void }) {
   const [rows, setRows] = useState<Report[] | null>(null)
   const [next, setNext] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -54,7 +55,7 @@ export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseO
     try {
       const path = `citizen-reports/${id}/${action}`
       if (action === 'open-case') {
-        const reply = await request(path, access, undefined, { contact_verified: fields.has('verified') })
+        const reply = await request(path, access, undefined, { contact_verified: fields.has('verified'), investigation: searchWindow(fields) })
         const result: { case_id: number } = await reply.json()
         setStatus(`Opened case #${result.case_id}.`)
         onCaseOpened(result.case_id)
@@ -87,6 +88,7 @@ export function CitizenInbox({ access, onCaseOpened }: { access: string; onCaseO
       <div className="settings-grid">
         <form className="control-form" onSubmit={event => void act(event, row.id, 'open-case')}>
           <label className="checkbox"><input name="verified" type="checkbox" required /> I verified the owner contact.</label>
+          <SearchWindowFields viewToken={viewToken} />
           <button className="primary" disabled={busy}>Open case from report</button>
         </form>
         <form className="control-form" onSubmit={event => void act(event, row.id, 'dismiss')}>

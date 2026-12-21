@@ -54,6 +54,9 @@ def check_reports(page, client):
     page.get_by_text(REPORT["plate"], exact=True).click()
     expect(page.get_by_text(REPORT["owner_contact"], exact=True)).to_be_visible()
     page.get_by_label("I verified the owner contact.").first.check()
+    intake = page.locator(".citizen-report-review")
+    intake.get_by_label("Search from", exact=True).fill("2026-02-10T10:00")
+    intake.get_by_label("Search until", exact=True).fill("2026-02-10T11:00")
     page.get_by_role("button", name="Open case from report").click()
     expect(page.get_by_text("No reports awaiting review.")).to_be_visible()
     case_id = post(client, approve, "case", {"contact_verified": True})["case_id"]

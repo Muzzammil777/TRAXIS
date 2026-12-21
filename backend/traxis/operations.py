@@ -15,6 +15,7 @@ from starlette.datastructures import UploadFile
 from .auth import can_admin, can_ingest, can_manage_cases, can_view
 from .camera_connections import Reference, live_reference
 from .db import Camera, CameraLink, Location, MissingCase, WatchlistEntry
+from .investigations import Window, create_investigation, lock_windows
 from .observations import plate_key
 from .notifications import notification_history
 from .review import case_timeline
@@ -111,6 +112,7 @@ class CaseVehicle(FormModel):
 class CaseInput(CaseVehicle):
     reported_at: AwareDatetime
     contact_verified: Literal[True]
+    investigation: Window | None = None
 
 
 class Telemetry(BaseModel):
@@ -445,7 +447,11 @@ def list_cases(request: Request, status: Literal["all", "open", "closed"] = "all
 @router.post("/cases", dependencies=[Depends(can_manage_cases)])
 def create_case(body: CaseInput, request: Request):
     with Session(request.app.state.engine) as session, session.begin():
-        row = insert_case(session, body.model_dump(exclude={"contact_verified"}))
+        if body.investigation:
+            lock_windows(session)
+        row = insert_case(session, body.model_dump(exclude={"contact_verified", "investigation"}))
+        if body.investigation:
+            create_investigation(session, row.id, body.investigation, request.state.actor)
         return private_json(dict(case_data(row), timeline=[], last_verified_sighting=None, notifications=[],
                                  email_provider_configured=request.app.state.email_provider_configured), 201)
 

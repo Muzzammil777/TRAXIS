@@ -201,6 +201,8 @@ def test_workflow(page, client):
     page.get_by_label("Plate", exact=True).fill("test- 204")
     page.get_by_label("Vehicle description").fill("Isolated fixture hatchback")
     page.get_by_label("Reported time").fill("2026-12-03T09:00")
+    page.get_by_label("Search from", exact=True).fill("2026-12-03T08:00")
+    page.get_by_label("Search until", exact=True).fill("2026-12-03T09:00")
     page.get_by_label("Last reported location", exact=True).fill(REPORTED_LOCATION)
     page.get_by_label("Owner contact", exact=True).fill("fixture@example.test")
     page.get_by_role("checkbox").check()

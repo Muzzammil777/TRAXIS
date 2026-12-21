@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from .auth import can_manage_cases
 from .db import CitizenReport
+from .investigations import Window, create_investigation, lock_windows
 from .observations import plate_key
 from .operations import CaseVehicle, FormModel, ShortText, insert_case, private_json
 
@@ -31,6 +32,7 @@ class ReportInput(CaseVehicle):
 
 class ApproveInput(FormModel):
     contact_verified: Literal[True]
+    investigation: Window | None = None
 
 
 class DismissInput(FormModel):
@@ -116,8 +118,12 @@ def open_case(report_id: ReportId, body: ApproveInput, request: Request):
             return private_json({"case_id": report.case_id})
         if report.reviewed_at is not None:
             raise HTTPException(409, "This report was dismissed.")
+        if body.investigation:
+            lock_windows(session)
         details = {field: getattr(report, field) for field in CASE_FIELDS}
         case = insert_case(session, dict(details, reported_at=report.submitted_at, last_known_at=report.last_seen_at))
+        if body.investigation:
+            create_investigation(session, case.id, body.investigation, request.state.actor)
         report.case_id = case.id
         report.reviewed_at = datetime.now(timezone.utc)
         report.reviewed_by = request.state.actor

@@ -305,8 +305,8 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
   </>
 }
 
-export function Settings({ token, cameras, statusUnavailable, showOperations, admin, setAdmin }: {
-  token: string; cameras: Camera[]; statusUnavailable: boolean; showOperations: () => void; admin: string; setAdmin: (value: string) => void
+export function Settings({ token, cameras, statusUnavailable, showOperations, admin, setAdmin, startDemo }: {
+  token: string; cameras: Camera[]; statusUnavailable: boolean; showOperations: () => void; admin: string; setAdmin: (value: string) => void; startDemo: () => void
 }) {
   const [locations, setLocations] = useState<Location[]>([])
   const [ready, setReady] = useState(false)
@@ -383,6 +383,11 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
       await readJson('locations', role)
       setAdmin(role)
     }} /> : <>
+      <section className="panel control-form" aria-label="Presentation">
+        <h2>Presentation</h2>
+        <p>Walk through a fictional recovery case with four bundled cameras and three presenter decisions.</p>
+        <button role="switch" aria-checked="false" disabled={busy} onClick={startDemo}>Demo Mode</button>
+      </section>
       <SystemHealth admin={admin} />
       <Governance admin={admin} />
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}

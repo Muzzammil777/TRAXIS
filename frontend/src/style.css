@@ -583,3 +583,10 @@ dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-heig
 @media (max-width: 1199px) { .monitor-controls .wall-columns { display: none; } }
 .sign-in-input { padding: .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: inherit; }
 .staff-sign-in-switch { margin-top: 1rem; }
+
+.investigation-fields { border: 1px solid var(--line); border-radius: 7px; padding: .65rem .8rem; min-width: 0; }
+.investigation-fields legend { padding-inline: .3rem; }
+.investigation-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .8rem; }
+.investigation-candidate { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; border-block-end: 1px solid var(--line); padding-block: .65rem; }
+.comparison-image { overflow: hidden; border-radius: 6px; }
+.comparison-image img { width: 100%; display: block; transform: scale(var(--evidence-zoom, 1)); transform-origin: center; }

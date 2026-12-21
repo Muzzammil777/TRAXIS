@@ -28,6 +28,7 @@ from .case_actions import router as case_actions_router
 from .citizen_reports import ReportRate, router as citizen_reports_router
 from .db import Camera, Location, Sighting
 from .operations import router
+from .investigations import lock_windows, populate_matches, router as investigations_router
 from .observations import plate_key
 from .email_worker import configured_provider, run_email_worker
 from .review import match_sighting, router as review_router, with_review_statuses
@@ -125,6 +126,7 @@ app.middleware("http")(complete_audit)
 app.include_router(staff_router)
 app.include_router(governance_router)
 app.include_router(router)
+app.include_router(investigations_router)
 app.include_router(camera_connections_router)
 app.include_router(review_router)
 app.include_router(case_actions_router)
@@ -243,10 +245,13 @@ def save_passage(state, passage, vehicle, plate):
         **data, passage_key=key, payload_hash=payload_hash, vehicle_path=vehicle_path, plate_path=plate_path,
     ).on_conflict_do_nothing(index_elements=[Sighting.passage_key]).returning(Sighting.id)
     with Session(state.engine) as session, session.begin():
+        lock_windows(session, ingest=True)
         new_id = session.scalar(statement)
         if new_id is None:
             return reply(session.execute(lookup).one())
         match_sighting(session, new_id, key_plate, data["observed_at"])
+        if key_plate and data["observed_at"]:
+            populate_matches(session, sighting_id=new_id)
     return {"id": new_id, "created": True}
 
 
