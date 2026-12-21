@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .auth import can_review, can_view
 from .camera_network import assess_connections
+from .case_consistency import assess_consistency
 from .config import review_minutes
 from .db import Incident, MissingCase, Notification, Sighting, WatchlistEntry
 from .notifications import notification_request
@@ -54,10 +55,15 @@ def case_timeline(session, case_id):
              .join(WatchlistEntry, WatchlistEntry.id == Incident.watchlist_id)
              .where(WatchlistEntry.case_id == case_id, Incident.status == "confirmed")
              .order_by(Sighting.observed_at.asc().nulls_last(), Sighting.id.asc()))
+    corrected_plate = text("EXISTS (SELECT 1 FROM traxis.plate_corrections correction "
+                           "WHERE correction.sighting_id=traxis.sightings.id)")
     timeline = []
+    corrected = set()
     previous = None
     latest = None
-    for row in session.scalars(query):
+    for row, has_correction in session.execute(query.add_columns(corrected_plate)):
+        if has_correction:
+            corrected.add(row.id)
         interval = (row.observed_at - previous).total_seconds() if row.observed_at and previous else None
         entry = dict(sighting_data(row), elapsed_seconds=interval)
         if interval == 0:
@@ -69,6 +75,7 @@ def case_timeline(session, case_id):
             latest = entry
         previous = row.observed_at
     assess_connections(session, timeline)
+    assess_consistency(timeline, corrected)
     return {"timeline": timeline, "last_verified_sighting": latest or (timeline[-1] if timeline else None)}
 
 
