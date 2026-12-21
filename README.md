@@ -149,6 +149,12 @@ In Traffic, open **Traffic patterns and coverage** to see vehicle categories, re
 
 Use `python scripts/check_citizen_portal.py` and `python scripts/check_traffic_insights.py` with disposable PostgreSQL and Chromium. The release suite also tests the built citizen shell and verifies that a stale schema blocks intake before storing evidence. The citizen fixture uses mock email, fictional reports and generated JPEGs.
 
+### Confirmed evidence export
+
+In **Cases → Redact confirmed evidence**, choose a confirmed image tied to the case. Draw opaque masks or position them by percent. After reviewing the preview, download the flattened PNG and its SHA-256 manifest, or print the summary with the redacted image. The checksum manifest supports byte comparison and is unsigned. The app keeps the source in private evidence storage. Print and export use only the prepared image and the limited case summary.
+
+Run `python scripts/check_evidence_redaction.py` with disposable PostgreSQL and Chromium.
+
 ### Traffic estimates and parking
 
 Traffic patterns can plot passage volume at recorded camera positions and flag a longer observed median on an eligible link compared with the same window a week earlier. The next-hour live-volume baseline requires three comparable weeks with sufficient coverage and shows their observed range. Parking estimates require an administrator to attest a known occupancy and select calibrated directional gates. The estimate becomes unavailable when a gate stops reporting, its counters reset, or the baseline expires.
