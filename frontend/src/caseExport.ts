@@ -10,13 +10,14 @@ function utc(value: string | null) {
   return Number.isFinite(time) ? new Date(time).toISOString() : 'Time unavailable'
 }
 
-export function redactedCaseText(record: ExportCase) {
+export function redactedCaseText(record: ExportCase, withImage = false) {
   const lines = [
     'TRAXIS | Redacted case summary',
     `Case #${record.id} · ${record.closed_at ? 'Closed' : 'Open'}`,
     '',
     'Confirmed observations only. The route between cameras is unknown.',
-    'Timestamps are UTC. Camera locations, plate data, images and owner details are excluded.',
+    withImage ? 'Timestamps are UTC. Review the approved image before sharing.'
+      : 'Timestamps are UTC. Camera locations, plate data, images and owner details are excluded.',
     '',
   ]
   record.timeline.forEach((entry, index) => {
@@ -29,18 +30,23 @@ export function redactedCaseText(record: ExportCase) {
   return lines.join('\n') + '\n'
 }
 
-export function downloadRedactedCase(record: ExportCase) {
-  const url = URL.createObjectURL(new Blob([redactedCaseText(record)], { type: 'text/plain;charset=utf-8' }))
+export function downloadFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `traxis-case-${record.id}-redacted.txt`
+  anchor.download = name
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function printRedactedCase(record: ExportCase) {
+export function downloadRedactedCase(record: ExportCase) {
+  downloadFile(new Blob([redactedCaseText(record)], { type: 'text/plain;charset=utf-8' }),
+    `traxis-case-${record.id}-redacted.txt`)
+}
+
+export function printRedactedCase(record: ExportCase, evidence?: { png: Blob; sha256: string; position: number }) {
   const frame = document.createElement('iframe')
   frame.title = 'Redacted case print preview'
   frame.className = 'case-print-frame'
@@ -54,9 +60,31 @@ export function printRedactedCase(record: ExportCase) {
   documentToPrint.title = `TRAXIS case ${record.id} redacted summary`
   const container = documentToPrint.createElement('main')
   container.style.cssText = 'font: 14px system-ui, sans-serif; margin: 2rem; white-space: pre-wrap; line-height: 1.65;'
-  container.textContent = redactedCaseText(record)
+  container.textContent = redactedCaseText(record, Boolean(evidence))
   documentToPrint.body.append(container)
-  destination.addEventListener('afterprint', () => frame.remove(), { once: true })
-  destination.focus()
-  destination.print()
+  function print() {
+    destination?.focus()
+    destination?.print()
+  }
+  if (!evidence) {
+    destination.addEventListener('afterprint', () => frame.remove(), { once: true })
+    print()
+    return
+  }
+  const caption = documentToPrint.createElement('p')
+  caption.textContent = `Redacted image · Observation ${evidence.position}\nPNG SHA-256: ${evidence.sha256}`
+  caption.style.overflowWrap = 'anywhere'
+  const image = documentToPrint.createElement('img')
+  image.alt = 'Approved redacted evidence'
+  image.style.cssText = 'max-width: 100%; max-height: 60vh; object-fit: contain;'
+  const url = URL.createObjectURL(evidence.png)
+  function cleanUp() {
+    URL.revokeObjectURL(url)
+    frame.remove()
+  }
+  destination.addEventListener('afterprint', cleanUp, { once: true })
+  image.addEventListener('error', cleanUp, { once: true })
+  image.addEventListener('load', print, { once: true })
+  container.append(caption, image)
+  image.src = url
 }

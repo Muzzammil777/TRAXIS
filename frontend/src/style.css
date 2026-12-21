@@ -618,3 +618,7 @@ dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-heig
 .traffic-heatmap { margin: .8rem 0; }
 .traffic-heatmap-canvas { min-height: 19rem; border-radius: 7px; }
 .traffic-heatmap figcaption { margin-top: .4rem; color: var(--muted); }
+
+.redaction-canvas { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; touch-action: none; cursor: crosshair; }
+.redaction-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .75rem; margin-bottom: .75rem; }
+.redaction-fields input { width: 100%; }

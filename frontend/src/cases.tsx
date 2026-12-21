@@ -13,6 +13,7 @@ import type { ReviewAccess } from './reviews'
 import { CitizenInbox } from './citizenInbox'
 import { ReporterUpdates } from './reporterUpdates'
 import { PageHeading } from './pageHeading'
+import { EvidenceRedaction } from './evidenceRedaction'
 
 type CaseRecord = CaseEmailData & {
   id: number
@@ -222,6 +223,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
             </div>
             <p>Includes confirmed sighting times, but no plates, locations, images, or owner details.</p>
           </div>
+          <EvidenceRedaction key={record.id} record={record} token={token} />
           <HistoricalInvestigation key={record.id} caseId={record.id} closed={Boolean(record.closed_at)}
             access={token} viewToken={viewToken} review={review} unlockReview={unlockReview}
             refreshCase={async () => {

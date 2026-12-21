@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -73,6 +74,24 @@ def case_activity(case_id: Identifier, request: Request):
             ) activity ORDER BY occurred_at DESC,event_id DESC,kind LIMIT 100
         """), {"case": case_id}).mappings()
         return private_json(dated(rows, "occurred_at"))
+
+
+@router.get("/cases/{case_id}/confirmed-evidence/{sighting_id}", dependencies=CASE)
+def confirmed_evidence(case_id: Identifier, sighting_id: Identifier, request: Request):
+    with Session(request.app.state.engine) as session:
+        path = session.scalar(text("""
+            SELECT sighting.vehicle_path FROM traxis.sightings sighting
+            WHERE sighting.id=:sighting AND EXISTS (
+                SELECT 1 FROM traxis.incidents incident
+                JOIN traxis.watchlist_entries watch ON watch.id=incident.watchlist_id
+                WHERE incident.sighting_id=sighting.id AND watch.case_id=:case AND incident.status='confirmed'
+            )
+        """), {"case": case_id, "sighting": sighting_id})
+    if not path:
+        raise HTTPException(404, "Confirmed vehicle evidence was not found for this case.")
+    image = request.app.state.store.download(path)
+    return Response(image, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/cases/{case_id}/notes", dependencies=CASE)
