@@ -24,6 +24,7 @@ from ultralytics.trackers.byte_tracker import BYTETracker
 from ultralytics.utils import IterableSimpleNamespace, YAML
 from ultralytics.utils.checks import check_yaml
 
+from camera_quality import crossing_direction, frame_quality
 from camera_sources import CameraSourceError, mjpeg_frames, read_first_mjpeg_frame, replay_frames
 from process_clip import Candidate, ROOT, Track, VEHICLE_CLASSES, crop, load_models, submit
 
@@ -117,6 +118,20 @@ class CameraRun:
         self.testing = config["mode"] == "test"
         self.rate = config["sample_hz"]
         self.tracker = CameraTracker(self.rate)
+        self.calibration = config.get("calibration", {})
+        self.roi = self.calibration.get("roi")
+        self.roi_contour = None
+        self.crossing = self.calibration.get("crossing")
+        self.crossing_anchors = {}
+        self.crossings_into = self.crossings_out = 0
+        self.quality = None
+        self.last_quality_at = -100_000
+        self.last_motion_at = 0
+        self.last_fingerprint = None
+        self.unchanged_from = 0
+        if self.roi:
+            from numpy import array, float32
+            self.roi_contour = array(self.roi, dtype=float32)
         self.tracks = {}
         self.lock = Lock()
         self.stop = Event()
@@ -137,11 +152,31 @@ class CameraRun:
 
     def receive(self, index, timestamp_ms, image, digest):
         frame = Frame(index, timestamp_ms, image, digest, datetime.now(timezone.utc), monotonic())
+        # Inspect a small grayscale frame twice a second. Use the configured
+        # rate whenever there is motion and retain periodic samples while idle.
+        elapsed = timestamp_ms - self.last_quality_at
+        quality = self.quality
+        if elapsed >= 500:
+            gray = cv2.cvtColor(cv2.resize(image, (160, 90)), cv2.COLOR_BGR2GRAY)
+            fingerprint = cv2.resize(gray, (32, 18))
+            if self.last_fingerprint is not None:
+                difference = float(cv2.absdiff(fingerprint, self.last_fingerprint).mean())
+                if difference >= 1.5:
+                    self.last_motion_at = timestamp_ms
+                if difference >= .15:
+                    self.unchanged_from = timestamp_ms
+            self.last_fingerprint = fingerprint
+            self.last_quality_at = timestamp_ms
+            quality = frame_quality(gray, max(0, timestamp_ms - self.unchanged_from) / 1000)
+        moving = timestamp_ms - self.last_motion_at < 5000
+        adaptive = self.live and self.calibration.get("adaptive_sampling")
+        rate = self.rate if moving or not adaptive else min(self.rate, max(.2, self.rate / 2))
         with self.lock:
+            self.quality = quality
             self.latest = frame
             self.state = "tested" if self.testing else "running"
             self.reason = None
-            if not self.testing and timestamp_ms - self.last_sample >= 1000 / self.rate - 1:
+            if not self.testing and timestamp_ms - self.last_sample >= 1000 / rate - 1:
                 self.dropped += int(self.pending is not None)
                 self.pending = frame
                 self.last_sample = timestamp_ms
@@ -208,6 +243,7 @@ class CameraRun:
                         "reason": self.reason, "reconnects": self.reconnects, "malformed_frames": self.malformed_frames,
                         "sequence": frame.index + 1 if frame else 0, "frame_at": frame.at.isoformat() if frame else None,
                         "frame_age_ms": age, "processed": self.processed, "dropped": self.dropped,
+                        "quality": self.quality, "crossings_into": self.crossings_into, "crossings_out": self.crossings_out,
                         "elapsed_s": elapsed, "rate_hz": self.processed / max(.001, elapsed),
                         "mean_delay_ms": self.total_delay / self.processed if self.processed else None,
                     }
@@ -250,7 +286,23 @@ class CameraRun:
         result = detector.predict(frame.image, device="cpu", classes=VEHICLE_CLASSES,
                                   agnostic_nms=True, conf=.10, verbose=False)[0]
         updated = self.tracker.update(result.boxes.cpu().numpy(), frame.image)
+        visible = set()
+        height, width = frame.image.shape[:2]
         for x1, y1, x2, y2, track_id, score, _, _ in updated:
+            if self.roi_contour is not None or self.crossing:
+                anchor = (float(x1 + x2) / (2 * width), float(y2) / height)
+                if self.roi_contour is not None and cv2.pointPolygonTest(self.roi_contour, anchor, False) < 0:
+                    continue
+                if self.crossing:
+                    track_id = int(track_id)
+                    visible.add(track_id)
+                    previous = self.crossing_anchors.get(track_id)
+                    if previous is not None:
+                        direction = crossing_direction(*self.crossing, previous, anchor)
+                        with self.lock:
+                            self.crossings_into += int(direction > 0)
+                            self.crossings_out += int(direction < 0)
+                    self.crossing_anchors[track_id] = anchor
             vehicle = crop(frame.image, (x1, y1, x2, y2))
             if not vehicle.size:
                 continue
@@ -262,6 +314,8 @@ class CameraRun:
             best = track.best
             track.observe(frame.image, vehicle, Candidate(frame.timestamp_ms, float(score)), plate_model, ocr)
             self.tracks[track_id] = (track, frame.timestamp_ms, digest, frame.at if track.best is not best else best_at)
+        if self.crossing:
+            self.crossing_anchors = {key: point for key, point in self.crossing_anchors.items() if key in visible}
         expired = [key for key, (_, last, _, _) in self.tracks.items() if frame.timestamp_ms - last > 3000]
         for key in expired:
             self.persist(self.tracks.pop(key))
@@ -274,6 +328,7 @@ class CameraRun:
         for observation in self.tracks.values():
             self.persist(observation)
         self.tracks.clear()
+        self.crossing_anchors.clear()
 
 
 def get_config(base_url, token, stopped, snapshot):

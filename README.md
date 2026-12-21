@@ -122,3 +122,11 @@ The worker reads `TRAXIS_INGEST_TOKEN` from the process or `laptop/.env`. Pass t
 Search photos are cropped and stripped of metadata before private storage. Photo and query features expire after 24 hours. Camera embeddings are tied to the sighting and follow its retention and holds. Provision pgvector before applying the migration to also store typed vectors. The bounded search uses exact normalized vector scoring on installations without that extension.
 
 `python scripts/check_appearance.py` runs the isolated browser and API check with deterministic embeddings. Set `TRAXIS_FIXTURE_ONNX` to the exported model and `TRAXIS_MODEL_PYTHON` to the laptop-model interpreter to run the same fixture with real CPU inference. Synthetic matches establish integration correctness. Operational thresholds require authorized, labelled camera footage.
+
+### Camera calibration and coverage estimates
+
+Apply `0012_camera_intelligence` and set `TRAXIS_CAMERA_INTELLIGENCE=1` to collect live camera health every ten seconds for 31 days. In **Settings → Configured cameras → Calibrate camera**, start or test a feed to draw a normalized detection region and directional crossing line. The numbered point controls also accept keyboard input. Enter a configured coverage polygon as one longitude, latitude pair per line. Mark it verified only after an on-site check. Moving a camera to a different location clears its active calibration and preserves previous observations and historical calibration versions.
+
+Open **Camera intelligence** to inspect the last hour of health samples and evaluate coverage within a monitoring polygon. The north-up grid uses cell centers to estimate gaps and overlap. A historical date uses the calibration and the most recent nearby availability sample at that time. Missing samples are marked unknown. Sharpness, brightness, unchanged frames, reconnects, and crossings are diagnostics. Crossing counts apply to the current worker run.
+
+Run `python scripts/check_camera_intelligence.py` for the local calibration and coverage fixture. With the configured laptop models, run `python scripts/check_camera_load.py --calibrated --clip YOUR_SIMULATED_CLIP.mp4 --two-seconds 60 --four-seconds 60 --output camera-rehearsal.json` to benchmark calibrated synthetic feeds. Validate real placement, flow directions, and throughput independently.

@@ -126,6 +126,7 @@ def main():
     parser.add_argument("--two-seconds", type=int, default=1800)
     parser.add_argument("--four-seconds", type=int, default=60)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--calibrated", action="store_true", help="Exercise a normalized frame region and crossing line.")
     args = parser.parse_args()
     clip_dir = ROOT / "data/clips"
     clip = (clip_dir / args.clip).resolve()
@@ -153,6 +154,14 @@ def main():
                             "name": f"SIMULATION {index + 1}", "location_id": place, "source_type": "mjpeg",
                             "source_ref": f"http://127.0.0.1:{stream_port}/{index}",
                         })["id"] for index in range(4)]
+                        if args.calibrated:
+                            for camera in ids:
+                                settings = get(client, f"cameras/{camera}/calibration", "admin")
+                                post(client, f"cameras/{camera}/calibration", "admin", {
+                                    "expected_camera_revision": settings["camera_revision"],
+                                    "roi": [[0, 0], [1, 0], [1, 1], [0, 1]],
+                                    "crossing": [[0, .65], [1, .65]],
+                                })
                         reports = []
                         for active, seconds in ((ids[:2], args.two_seconds), (ids, args.four_seconds)):
                             for camera in active[len(reports) * 2:]:
