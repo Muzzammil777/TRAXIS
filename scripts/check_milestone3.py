@@ -135,6 +135,9 @@ def database(evidence):
         legacy = Path(evidence) / "legacy/vehicle.jpg"
         legacy.parent.mkdir()
         legacy.write_bytes(jpeg())
+        if os.getenv("TRAXIS_TEST_PGVECTOR") == "1":
+            with psycopg.connect(f"dbname={name} " + LOCAL_POSTGRES) as connection:
+                connection.execute("CREATE EXTENSION vector")
         migrate("head")
         yield settings
     finally:

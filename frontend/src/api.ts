@@ -40,10 +40,11 @@ export const labels = { readable: 'OCR read', uncertain: 'Uncertain read', unrea
 export async function request(path: string, token: string, signal?: AbortSignal, body?: object, method = body ? 'POST' : 'GET') {
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = `Bearer ${token}`
-  if (body) headers['Content-Type'] = 'application/json'
+  const multipart = body instanceof FormData
+  if (body && !multipart) headers['Content-Type'] = 'application/json'
   const response = await fetch(`${api}/api/${path}`, {
     method, headers, cache: 'no-store', signal,
-    body: body ? JSON.stringify(body) : undefined,
+    body: multipart ? body : body ? JSON.stringify(body) : undefined,
   })
   if (response.status === 401) {
     if (token.startsWith('trs_')) {

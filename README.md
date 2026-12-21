@@ -105,3 +105,20 @@ In **Cases**, choose the start and end of the historical search when opening a c
 An administrator can turn on **Demo Mode** under **Settings → Presentation**. The bundled fictional clips and map need only the dashboard after the session is unlocked. Follow the three decisions for the search window, evidence review, and recovery. The final screen stays open for replay or exit. The appearance ranking and coverage outage shown in this scenario are scripted demonstrations.
 
 With the disposable PostgreSQL and Playwright setup above, run `python scripts/check_investigation_demo.py` to exercise historical matching and the Settings walkthrough on desktop and reduced-motion mobile. Set `TRAXIS_SCREENSHOTS` to save screenshots. Run `python scripts/make_demo_media.py` with Pillow, FFmpeg, and DejaVu Sans only if the bundled fictional clips need regeneration.
+
+### Experimental vehicle photo search
+
+Enable `TRAXIS_PHOTO_SEARCH=1` on a test API after migration `0011_appearance_search`. A named staff account with case access can open **Plate search → By photo**, select and crop an authorized photograph, and filter the gallery to seven days and 200 sightings. Use **Compare** on a result to view evidence or queue it for review against an open case. Review decisions continue in Operations.
+
+On the Windows laptop with the existing model environment and vehicle detector weights, install `onnx==1.17.0` into the model environment for the one-time export. Run the photo worker separately so it can be stopped without affecting capture.
+
+```powershell
+.\.venv-models\Scripts\python.exe laptop/export_appearance_model.py data/models/mobilenet-v3-small.onnx
+Start-Process -FilePath cmd.exe -ArgumentList '/c start "TRAXIS appearance worker" /belownormal .\.venv-models\Scripts\python.exe laptop\appearance_worker.py --model data\models\mobilenet-v3-small.onnx'
+```
+
+The worker reads `TRAXIS_INGEST_TOKEN` from the process or `laptop/.env`. Pass the test API URL with `--api` when running against a separate backend. It limits CPU inference to one thread and skips archived frames with ambiguous vehicle crops. Similarity expresses distance in the model's feature space. Staff still decide which sightings match the case.
+
+Search photos are cropped and stripped of metadata before private storage. Photo and query features expire after 24 hours. Camera embeddings are tied to the sighting and follow its retention and holds. Provision pgvector before applying the migration to also store typed vectors. The bounded search uses exact normalized vector scoring on installations without that extension.
+
+`python scripts/check_appearance.py` runs the isolated browser and API check with deterministic embeddings. Set `TRAXIS_FIXTURE_ONNX` to the exported model and `TRAXIS_MODEL_PYTHON` to the laptop-model interpreter to run the same fixture with real CPU inference. Synthetic matches establish integration correctness. Operational thresholds require authorized, labelled camera footage.
