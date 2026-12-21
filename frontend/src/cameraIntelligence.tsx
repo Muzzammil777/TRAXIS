@@ -197,7 +197,7 @@ export function CameraIntelligence({ token, cameras }: {
   }
 
   const latest = health?.samples.at(-1)?.diagnostics
-  const qualitySample = health?.samples.findLast(sample => sample.diagnostics.quality)
+  const qualitySample = health && [...health.samples].reverse().find(sample => sample.diagnostics.quality)
   const diagnostics = qualitySample?.diagnostics.quality
   return <>
     <PageHeading title="Camera intelligence" />
