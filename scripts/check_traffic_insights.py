@@ -88,7 +88,9 @@ def check_ui(page):
     expect(page.get_by_text("3 in · 1 out", exact=False)).to_be_visible()
     expect(page.get_by_text("Possible delay", exact=False)).to_be_visible()
     page.get_by_role("button", name="Show geographic heatmap").click()
-    expect(page.get_by_text("Color intensity represents saved passages", exact=False)).to_be_visible(timeout=15000)
+    heatmap = page.get_by_role("figure", name="Geographic passage volume")
+    expect(heatmap.get_by_role("status")).to_contain_text("Color intensity represents saved passages", timeout=20000)
+    expect(heatmap.locator("canvas")).to_be_visible()
 
 
 def main():
@@ -107,7 +109,7 @@ def main():
                 page = browser.new_page(timezone_id="UTC")
                 def route_fixture(route):
                     if route.request.url == map_url:
-                        route.fulfill(json={"version": 8, "sources": {}, "layers": [
+                        route.fulfill(status=200, content_type="application/json", json={"version": 8, "sources": {}, "layers": [
                             {"id": "background", "type": "background", "paint": {"background-color": "#101820"}},
                         ]})
                     elif route.request.url.startswith((UI + "/", API + "/")):

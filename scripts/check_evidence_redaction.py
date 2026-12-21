@@ -16,7 +16,7 @@ UI = "http://127.0.0.1:5182"
 
 
 def run_fixture(client, page):
-    site = post(client, "locations", "admin", {"name": "Evidence fixture"})
+    site = post(client, "locations", "admin", {"name": "Evidence fixture", "latitude": 10.0, "longitude": 77.0})
     camera = post(client, "cameras", "admin", {
         "name": "Redaction camera", "source_type": "mjpeg", "source_ref": "PHONE", "location_id": site["id"],
     })
@@ -36,6 +36,13 @@ def run_fixture(client, page):
     original = client.get(endpoint, headers=auth("case"))
     original.raise_for_status()
     assert original.headers["cache-control"] == "private, no-store"
+    other_site = post(client, "locations", "admin", {"name": "Second evidence fixture", "latitude": 10.1, "longitude": 77.01})
+    other_camera = post(client, "cameras", "admin", {
+        "name": "Second redaction camera", "source_type": "mjpeg", "source_ref": "PHONE", "location_id": other_site["id"],
+    })
+    _, second = ingest(client, other_camera, 953, "FIXTUREMASK", 0, captured_at="2026-02-11T09:08:00Z")
+    second_incident = next(row["id"] for row in get(client, "incidents", "view")["items"] if row["sighting"]["id"] == second)
+    post(client, f"incidents/{second_incident}/decision", "review", {"status": "confirmed", "reason": "Second fixture verified."})
     page.add_init_script("""
         new MutationObserver(() => {
             const frame = document.querySelector('iframe.case-print-frame');
@@ -72,10 +79,15 @@ def run_fixture(client, page):
     assert manifest["redacted_sha256"] == sha256(png).hexdigest()
     assert manifest["sighting_id"] == sighting
     assert client.get(endpoint, headers=auth("case")).content == original.content
+    page.get_by_label("Include camera schematic in print").check()
+    expect(page.get_by_role("img", name="Confirmed observation schematic")).to_be_visible()
     page.get_by_role("button", name="Print with redacted image").click()
     page.wait_for_function("window.printReady === true")
     report = page.frame_locator("iframe.case-print-frame").locator("main")
     expect(report).to_contain_text(sha256(png).hexdigest())
+    expect(report.get_by_role("img", name="Confirmed observation schematic")).to_have_count(1)
+    assert report.locator("canvas").evaluate("canvas => Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data)[3]") == 255
+    assert "Evidence fixture" not in report.inner_text()
     assert "FIXTUREMASK" not in report.inner_text()
     assert "fixture@example.test" not in report.inner_text()
     page.get_by_role("button", name="Undo last mask").click()

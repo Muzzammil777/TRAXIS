@@ -1,7 +1,11 @@
+import { mapCaption, renderPrintMap } from './printMap'
+
 type ExportObservation = {
   captured_at: string | null
   observed_at: string | null
   elapsed_seconds: number | null
+  latitude: number | null
+  longitude: number | null
 }
 type ExportCase = { id: number; closed_at: string | null; timeline: readonly ExportObservation[] }
 
@@ -46,7 +50,7 @@ export function downloadRedactedCase(record: ExportCase) {
     `traxis-case-${record.id}-redacted.txt`)
 }
 
-export function printRedactedCase(record: ExportCase, evidence?: { png: Blob; sha256: string; position: number }) {
+export function printRedactedCase(record: ExportCase, evidence?: { png: Blob; sha256: string; position: number; includeMap?: boolean }) {
   const frame = document.createElement('iframe')
   frame.title = 'Redacted case print preview'
   frame.className = 'case-print-frame'
@@ -70,6 +74,16 @@ export function printRedactedCase(record: ExportCase, evidence?: { png: Blob; sh
     destination.addEventListener('afterprint', () => frame.remove(), { once: true })
     print()
     return
+  }
+  if (evidence.includeMap) {
+    const map = documentToPrint.createElement('canvas')
+    map.style.cssText = 'max-width: 100%; height: auto;'
+    map.setAttribute('role', 'img')
+    map.setAttribute('aria-label', 'Confirmed observation schematic')
+    renderPrintMap(map, record.timeline)
+    const description = documentToPrint.createElement('p')
+    description.textContent = mapCaption
+    container.append(map, description)
   }
   const caption = documentToPrint.createElement('p')
   caption.textContent = `Redacted image · Observation ${evidence.position}\nPNG SHA-256: ${evidence.sha256}`
