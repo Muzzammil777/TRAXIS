@@ -149,7 +149,7 @@ def restore_check(source_url, evidence):
             subprocess.run(["pg_restore", "--exit-on-error", "--single-transaction", "--clean", "--if-exists", "--no-owner",
                             "--dbname", target_url, str(backup)], check=True)
             with psycopg.connect(target_url) as restored:
-                assert restored.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0013_casework"
+                assert restored.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0016_citizen_attachments"
                 assert restored.execute("SELECT count(*) FROM traxis.staff_sessions").fetchone()[0] == 0
                 assert restored.execute("SELECT count(*) FROM traxis.evidence_holds").fetchone()[0] == 2
                 for path, in restored.execute("SELECT vehicle_path FROM traxis.sightings"):

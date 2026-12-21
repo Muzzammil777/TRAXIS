@@ -611,3 +611,6 @@ dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-heig
 .monitoring-wall:fullscreen { background: #101f29; overflow: auto; padding: 1rem; }
 .monitor-fullscreen { margin-bottom: .6rem; }
 .case-print-frame { position: absolute; width: 1px; height: 1px; border: 0; clip-path: inset(50%); }
+.traffic-location-bars { list-style: none; padding: 0; }
+.traffic-location-bars li { display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(4rem, 1fr) auto; align-items: center; gap: .6rem; padding-block: .35rem; }
+.traffic-location-bars meter { width: 100%; }

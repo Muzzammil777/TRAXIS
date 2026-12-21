@@ -11,6 +11,7 @@ import type { Observation } from './trajectory'
 import { HistoricalInvestigation, SearchWindowFields, searchWindow } from './investigations'
 import type { ReviewAccess } from './reviews'
 import { CitizenInbox } from './citizenInbox'
+import { ReporterUpdates } from './reporterUpdates'
 import { PageHeading } from './pageHeading'
 
 type CaseRecord = CaseEmailData & {
@@ -227,6 +228,7 @@ export function Cases({ openSighting, viewToken, token, setToken, destination, c
               const updated = await readJson<CaseRecord>(`cases/${record.id}`, token)
               setRecord(current => current?.id === updated.id ? updated : current)
             }} />
+          <ReporterUpdates key={`updates-${record.id}`} path={`cases/${record.id}`} issueCode={`cases/${record.id}`} token={token} />
           <CaseDiary key={record.id} id={record.id} token={token} closed={Boolean(record.closed_at)}
             sightings={record.timeline} openSighting={openSighting} />
           <CaseEmail key={record.id} record={record} access={token} viewToken={viewToken} open={openSighting}

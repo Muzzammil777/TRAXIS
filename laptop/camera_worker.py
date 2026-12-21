@@ -26,7 +26,7 @@ from ultralytics.utils.checks import check_yaml
 
 from camera_quality import crossing_direction, frame_quality
 from camera_sources import CameraSourceError, mjpeg_frames, read_first_mjpeg_frame, replay_frames
-from process_clip import Candidate, ROOT, Track, VEHICLE_CLASSES, crop, load_models, submit
+from process_clip import Candidate, ROOT, Track, VEHICLE_CATEGORIES, VEHICLE_CLASSES, crop, load_models, submit
 
 
 SPOOL = Path(os.environ.get("TRAXIS_CAMERA_SPOOL", ROOT / "data" / "evidence" / "pending"))
@@ -288,7 +288,7 @@ class CameraRun:
         updated = self.tracker.update(result.boxes.cpu().numpy(), frame.image)
         visible = set()
         height, width = frame.image.shape[:2]
-        for x1, y1, x2, y2, track_id, score, _, _ in updated:
+        for x1, y1, x2, y2, track_id, score, category, _ in updated:
             if self.roi_contour is not None or self.crossing:
                 anchor = (float(x1 + x2) / (2 * width), float(y2) / height)
                 if self.roi_contour is not None and cv2.pointPolygonTest(self.roi_contour, anchor, False) < 0:
@@ -312,7 +312,8 @@ class CameraRun:
                                          frame.timestamp_ms, frame.digest, frame.at)
             track, _, digest, best_at = self.tracks[track_id]
             best = track.best
-            track.observe(frame.image, vehicle, Candidate(frame.timestamp_ms, float(score)), plate_model, ocr)
+            candidate = Candidate(frame.timestamp_ms, float(score), vehicle_category=VEHICLE_CATEGORIES.get(int(category)))
+            track.observe(frame.image, vehicle, candidate, plate_model, ocr)
             self.tracks[track_id] = (track, frame.timestamp_ms, digest, frame.at if track.best is not best else best_at)
         if self.crossing:
             self.crossing_anchors = {key: point for key, point in self.crossing_anchors.items() if key in visible}

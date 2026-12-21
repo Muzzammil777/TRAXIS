@@ -138,3 +138,13 @@ Reviewers can assign a pending incident in Operations to a named staff member wi
 Use **Print redacted summary** and the browser's PDF destination to save a report containing case status and confirmed timestamps. This print view excludes all photographs and private case details. Use authenticated evidence inspection to review originals.
 
 With disposable PostgreSQL and Chromium, run `python scripts/check_casework.py` to check assignment, case-scoped bookmarks, the diary and handover.
+
+### Citizen tracking and Traffic insights
+
+On a **test API** with the migration head applied, set `TRAXIS_CITIZEN_CODE_SECRET` to a generated secret of at least 32 characters. With the existing test email provider configured, reporters can request a one-time code with their report reference and matching email. Staff can issue a code after verifying a phone-only reporter. The browser holds report access for the current session. Tracking exposes a limited status and supports updates, withdrawal and recovery requests, and private image attachments. Scanned supporting documents must be image files. Staff review these updates in the report or linked case. They do not change the official case outcome automatically.
+
+The citizen page supports English and Tamil, an optional last-seen pin, and an installable public shell. The service worker caches the page and public assets. Verification, report data and attachments require a connection and stay outside the cache.
+
+In Traffic, open **Traffic patterns and coverage** to see vehicle categories, recorded location volumes, availability, comparable directional counts, and aggregate paired travel intervals. Older sightings without a detector class stay in **unknown**. Camera history requires `TRAXIS_CAMERA_INTELLIGENCE=1`. Trips are estimated from consecutive readable plate observations on configured directed links. Small groups are suppressed.
+
+Use `python scripts/check_citizen_portal.py` and `python scripts/check_traffic_insights.py` with disposable PostgreSQL and Chromium. The release suite also tests the built citizen shell and verifies that a stale schema blocks intake before storing evidence. The citizen fixture uses mock email, fictional reports and generated JPEGs.

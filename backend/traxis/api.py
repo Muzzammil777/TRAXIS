@@ -29,6 +29,7 @@ from .camera_connections import router as camera_connections_router
 from .case_actions import router as case_actions_router
 from .casework import router as casework_router
 from .citizen_reports import ReportRate, router as citizen_reports_router
+from .citizen_portal import configured_secret as citizen_secret, router as citizen_portal_router
 from .db import Camera, Location, Sighting
 from .operations import router
 from .investigations import lock_windows, populate_matches, router as investigations_router
@@ -38,6 +39,7 @@ from .review import match_sighting, router as review_router, with_review_statuse
 from .readiness import Readiness
 from .storage import EvidenceStore
 from .traffic import router as traffic_router
+from .traffic_insights import router as traffic_insights_router
 
 
 @asynccontextmanager
@@ -103,8 +105,12 @@ async def lifespan(app: FastAPI):
         app.state.camera_revisions = {}
         app.state.camera_tests = {}
         app.state.report_rate = ReportRate()
+        app.state.citizen_code_secret = citizen_secret()
+        app.state.citizen_code_rate = ReportRate()
+        app.state.citizen_verify_rate = ReportRate()
         provider = configured_provider()
         app.state.email_provider_configured = provider is not None
+        app.state.citizen_mail_provider = provider
         if provider:
             worker = asyncio.create_task(run_email_worker(engine, provider, stop_worker))
         if appearance_enabled():
@@ -147,7 +153,9 @@ app.include_router(review_router)
 app.include_router(case_actions_router)
 app.include_router(casework_router)
 app.include_router(traffic_router)
+app.include_router(traffic_insights_router)
 app.include_router(citizen_reports_router)
+app.include_router(citizen_portal_router)
 
 
 @app.exception_handler(SQLAlchemyError)
@@ -162,6 +170,7 @@ MAX_IMAGE = 5 * 1024 * 1024
 
 
 class Passage(BaseModel):
+    vehicle_category: Literal['car', 'motorcycle', 'bus', 'truck'] | None = None
     camera: str = Field(min_length=1, max_length=120)
     clip_sha256: Digest
     first_frame: Milliseconds
@@ -220,6 +229,8 @@ def save_passage(state, passage, vehicle, plate):
                 str(passage.first_frame), str(passage.track_id))
     key = sha256("\n".join(identity).encode()).hexdigest()
     exclude = {"camera_id", "captured_at"} if legacy else {"camera"}
+    if passage.vehicle_category is None:
+        exclude.add("vehicle_category")
     payload_hash = sha256(passage.model_dump_json(exclude=exclude).encode() + sha256(vehicle).digest()
                           + (sha256(plate).digest() if plate is not None else b"")).hexdigest()
     lookup = select(Sighting.id, Sighting.payload_hash, Sighting.captured_at).where(Sighting.passage_key == key)
@@ -285,6 +296,9 @@ def ready(request: Request):
 
 @app.post("/api/sightings", dependencies=[Depends(can_ingest)])
 async def ingest(request: Request):
+    readiness = await run_in_threadpool(request.app.state.readiness.probe)
+    if readiness["status"] != "ready":
+        raise HTTPException(503, "Sighting intake is unavailable until the release readiness checks pass.")
     length = request.headers.get("content-length", "")
     if length.isdecimal() and int(length) > MAX_IMAGE * 2 + 65536:
         raise HTTPException(413, "Evidence request is too large.")

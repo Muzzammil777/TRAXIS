@@ -25,7 +25,8 @@ from ultralytics import YOLO
 ROOT = Path(__file__).resolve().parents[1]
 CLIPS = ROOT / "data" / "clips"
 WEIGHTS = ROOT / "data" / "models" / "yolo11n.pt"
-VEHICLE_CLASSES = [2, 3, 5, 7]  # COCO car, motorcycle, bus and truck.
+VEHICLE_CATEGORIES = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+VEHICLE_CLASSES = list(VEHICLE_CATEGORIES)  # COCO car, motorcycle, bus and truck.
 OCR_REVIEW_THRESHOLD = 0.80
 
 
@@ -80,6 +81,7 @@ class Candidate:
     normalized: str = ""
     vehicle: bytes = b""
     plate: bytes | None = None
+    vehicle_category: str | None = None
 
     def rank(self):
         return (bool(self.normalized), self.plate_confidence is not None,
@@ -138,7 +140,7 @@ class Track:
             "passage_start_ms": self.start_ms, "timestamp_ms": candidate.timestamp_ms,
             "frame_count": self.frame_count, "raw_ocr": candidate.raw_ocr, "read_status": status,
             "vehicle_confidence": candidate.vehicle_confidence, "plate_confidence": candidate.plate_confidence,
-            "ocr_confidence": candidate.ocr_confidence,
+            "ocr_confidence": candidate.ocr_confidence, "vehicle_category": candidate.vehicle_category,
         }
 
 
@@ -170,7 +172,9 @@ def passages(video, models, stride):
                                          classes=VEHICLE_CLASSES, agnostic_nms=True, verbose=False)[0]
             boxes = result.boxes
             if boxes.id is not None:
-                for coords, confidence, track_id in zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.id.int().tolist()):
+                for coords, confidence, track_id, category in zip(
+                        boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.id.int().tolist(), boxes.cls.int().tolist()
+                ):
                     vehicle = crop(frame, coords)
                     if not vehicle.size:
                         continue
@@ -178,7 +182,7 @@ def passages(video, models, stride):
                         active[track_id] = Track(track_id, frame_index, timestamp_ms, frame_index)
                     track = active[track_id]
                     track.last_frame = frame_index
-                    track.observe(frame, vehicle, Candidate(timestamp_ms, confidence), plate_model, ocr)
+                    track.observe(frame, vehicle, Candidate(timestamp_ms, confidence, vehicle_category=VEHICLE_CATEGORIES.get(category)), plate_model, ocr)
             expired = [key for key, track in active.items() if frame_index - track.last_frame > 30 * stride]
             for key in expired:
                 yield active.pop(key)
