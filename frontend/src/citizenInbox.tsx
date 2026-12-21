@@ -1,6 +1,7 @@
 import { Feedback, Skeleton } from './feedback'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { ReporterUpdates } from './reporterUpdates'
 import { SearchWindowFields, searchWindow } from './investigations'
 import { readJson, request } from './api'
 
@@ -85,6 +86,7 @@ export function CitizenInbox({ access, viewToken, onCaseOpened }: { access: stri
         <div><dt>Contact supplied</dt><dd>{row.owner_contact}</dd></div>
         <div><dt>Submitted</dt><dd>{new Date(row.submitted_at).toLocaleString()}</dd></div>
       </dl>
+      <ReporterUpdates path={`reports/${row.id}`} issueCode={`reports/${row.id}`} token={access} />
       <div className="settings-grid">
         <form className="control-form" onSubmit={event => void act(event, row.id, 'open-case')}>
           <label className="checkbox"><input name="verified" type="checkbox" required /> I verified the owner contact.</label>

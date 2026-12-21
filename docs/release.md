@@ -27,3 +27,7 @@ For an authorized backup, establish a quiet window for ingestion and staff write
 3. In Traffic, select both live and replay for 10 February 2026 from 10:00:03 to 10:30:00 Asia/Kolkata. Expect 4 passages, 2 distinct readable plates and 1 unreadable passage. Camera B contributes one passage.
 4. Search for the fictional plate `FIXTUREX` and open the matching case. The fixture confirms B before A. Both maps display A before B by capture time with a gap of 4 minutes and 2 seconds. Pin 2 opens Camera B evidence. The connection joins observed locations and the road remains unknown.
 5. Describe the results as a synthetic workflow rehearsal. Validate physical camera coverage, frame quality, and OCR accuracy separately on the intended hardware and held-out recordings.
+
+## TRAXIS 2.0 schema gate
+
+The API at this checkpoint requires the complete Alembic head `0016_citizen_attachments`. Investigation matching is part of ordinary ingest and depends on `0010_investigations` even when every optional feature is off. Sighting intake checks the same readiness gate as `/api/ready` before saving evidence. Validate migrations and restoration with disposable databases. Keep the hosted stack on its existing version until a separate approved release can meet the migration and recovery prerequisites.

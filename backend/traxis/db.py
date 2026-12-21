@@ -24,6 +24,7 @@ class Sighting(Base):
     frame_count: Mapped[int] = mapped_column(Integer)
     raw_ocr: Mapped[str | None] = mapped_column(Text)
     normalized_plate: Mapped[str | None] = mapped_column(Text)
+    vehicle_category: Mapped[str | None] = mapped_column(Text)
     read_status: Mapped[str] = mapped_column(Text)
     vehicle_confidence: Mapped[float | None] = mapped_column(Float)
     plate_confidence: Mapped[float | None] = mapped_column(Float)

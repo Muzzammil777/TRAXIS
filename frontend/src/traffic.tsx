@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { captureTime, labels, localDateTime, readJson } from './api'
 import type { Sighting } from './api'
+import { TrafficInsights } from './trafficInsights'
 import { PageHeading } from './pageHeading'
 
 type Counts = { passages: number; distinct_readable: number; unreadable: number; uncertain: number }
@@ -292,6 +293,7 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
           setCamera(null)
           selectedBar.current?.focus()
         }} open={open} />}
+      <TrafficInsights key={windowParams(applied).toString()} query={windowParams(applied).toString()} token={token} />
       <section className="panel traffic-panel" aria-label="Camera availability">
         <h2>Camera availability</h2>
         <p>Feed status at refresh. Past downtime is unavailable. A zero count means no stored passages.</p>

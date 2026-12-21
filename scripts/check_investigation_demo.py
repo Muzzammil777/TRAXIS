@@ -86,8 +86,20 @@ def check_demo(page, output, reduced_motion):
     # Let Settings finish loading before counting any request made by the demo.
     expect(page.get_by_role("heading", name="Camera setup", exact=True)).to_be_visible()
     page.clock.install()
+    switch = page.get_by_role("switch", name="Demo Mode")
+    switch.evaluate("""button => {
+        const fetchLive = window.fetch.bind(window)
+        window.demoApiRequests = []
+        button.addEventListener('click', () => {
+            window.fetch = (target, options) => {
+                const url = new URL(target instanceof Request ? target.url : target, location.href)
+                if (url.pathname.startsWith('/api/')) window.demoApiRequests.push(url.pathname)
+                return fetchLive(target, options)
+            }
+        }, { capture: true, once: true })
+    }""")
+    switch.click()
     page.on("request", during_demo)
-    page.get_by_role("switch", name="Demo Mode").click()
     expect(page.get_by_text("DEMO MODE", exact=True)).to_be_visible()
     expect(page.locator(".demo-wall video")).to_have_count(4)
     if reduced_motion == "no-preference":
@@ -125,6 +137,7 @@ def check_demo(page, output, reduced_motion):
     page.get_by_role("button", name="Replay", exact=True).click()
     expect(page.get_by_role("heading", name="Operations")).to_be_visible()
     page.remove_listener("request", during_demo)
+    demo_requests.extend(page.evaluate("window.demoApiRequests"))
     assert not demo_requests, demo_requests
     page.get_by_role("switch", name="Demo Mode").click()
     expect(page.get_by_role("heading", name="Settings")).to_be_visible()
