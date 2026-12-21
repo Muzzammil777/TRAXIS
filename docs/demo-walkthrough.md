@@ -28,3 +28,17 @@ flowchart LR
 ```
 
 The historic search uses saved OCR and timed observations. Photo matching and camera blind-spot analysis in the walkthrough use scripted examples. Measure model accuracy and physical camera coverage separately before presenting them as operational results.
+
+## Record a backup on a development machine
+
+Use the disposable PostgreSQL setup in the README, a local Chromium browser and Playwright FFmpeg. On a development machine that uses Playwright's own Chromium and FFmpeg, run:
+
+```bash
+python -m playwright install chromium ffmpeg
+mkdir -p rehearsal
+TRAXIS_SCREENSHOTS="$PWD/rehearsal" \
+TRAXIS_DEMO_RECORDING="$PWD/rehearsal/traxis-fictional-demo.webm" \
+python scripts/check_investigation_demo.py
+```
+
+The fixture opens a fresh browser, plays the bundled scenes, and exercises all three presenter decisions. It checks for API requests from the moment Demo Mode starts. The recording includes only the synthetic fixture and has no audio. For the panel, keep the recording and the tab open on the presentation laptop.
