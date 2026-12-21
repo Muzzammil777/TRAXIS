@@ -622,3 +622,6 @@ dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-heig
 .redaction-canvas { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; touch-action: none; cursor: crosshair; }
 .redaction-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .75rem; margin-bottom: .75rem; }
 .redaction-fields input { width: 100%; }
+.print-map-preview { margin: .5rem 0; }
+.print-map-preview canvas { display: block; max-width: 100%; height: auto; border-radius: .35rem; }
+.print-map-preview figcaption { margin-top: .4rem; }

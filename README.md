@@ -151,7 +151,7 @@ Use `python scripts/check_citizen_portal.py` and `python scripts/check_traffic_i
 
 ### Confirmed evidence export
 
-In **Cases → Redact confirmed evidence**, choose a confirmed image tied to the case. Draw opaque masks or position them by percent. After reviewing the preview, download the flattened PNG and its SHA-256 manifest, or print the summary with the redacted image. The checksum manifest supports byte comparison and is unsigned. The app keeps the source in private evidence storage. Print and export use only the prepared image and the limited case summary.
+In **Cases → Redact confirmed evidence**, choose a confirmed image tied to the case. Draw opaque masks or position them by percent. After reviewing the preview, download the flattened PNG and its SHA-256 manifest, or print the summary with the redacted image and an optional schematic of the confirmed observations. The checksum manifest supports byte comparison and is unsigned. The app keeps the source in private evidence storage. Print and export use only the prepared image and the limited case summary.
 
 Run `python scripts/check_evidence_redaction.py` with disposable PostgreSQL and Chromium.
 

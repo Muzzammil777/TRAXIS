@@ -23,7 +23,9 @@ export default function TrafficHeatmap({ locations }: { locations: readonly Loca
       setStatus('unavailable')
       return
     }
-    map.on('error', () => setStatus('unavailable'))
+    map.on('error', event => {
+      if (!('sourceId' in event) || event.sourceId === 'traffic-volumes') setStatus('unavailable')
+    })
     map.on('webglcontextlost', () => setStatus('unavailable'))
     map.on('load', () => {
       const data: GeoJSONSourceSpecification['data'] = {
@@ -37,7 +39,12 @@ export default function TrafficHeatmap({ locations }: { locations: readonly Loca
         'heatmap-opacity': .8, 'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'],
           0, 'rgba(7,40,42,0)', .2, '#3e777b', .45, '#51b195', .7, '#b6eb94', 1, '#ffba77'],
       } })
-      map.once('idle', () => setStatus(current => current === 'unavailable' ? current : 'ready'))
+      const onRender = () => {
+        if (!map.isSourceLoaded('traffic-volumes')) return
+        setStatus('ready')
+        map.off('render', onRender)
+      }
+      map.on('render', onRender)
       if (points.length > 1) {
         const bounds = new LngLatBounds()
         for (const point of points) bounds.extend(point.coordinates)

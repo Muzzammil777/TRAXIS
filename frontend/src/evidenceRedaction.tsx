@@ -4,6 +4,7 @@ import { captureTime, readWithDeadline } from './api'
 import { downloadFile, printRedactedCase } from './caseExport'
 import { Feedback } from './feedback'
 import type { Observation } from './trajectory'
+import { mappedObservations, PrintMapPreview } from './printMap'
 
 type Case = { id: number; closed_at: string | null; timeline: Observation[] }
 type Mask = { x: number; y: number; width: number; height: number }
@@ -43,6 +44,7 @@ function RedactionEditor({ record, evidence, token }: { record: Case; evidence: 
   const [masks, setMasks] = useState<Mask[]>([])
   const [draft, setDraft] = useState<Mask>()
   const [approved, setApproved] = useState<Approved>()
+  const [mapTimeline, setMapTimeline] = useState<Case['timeline']>()
   const [reviewed, setReviewed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -50,6 +52,9 @@ function RedactionEditor({ record, evidence, token }: { record: Case; evidence: 
   const canvas = useRef<HTMLCanvasElement>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const position = record.timeline.indexOf(evidence) + 1
+  const mapPoints = mappedObservations(record.timeline).length
+  const canShowMap = mapPoints >= 2 && mapPoints <= 24
+  const includeMap = canShowMap && mapTimeline === record.timeline
   useEffect(() => {
     const abort = new AbortController()
     let bitmap: ImageBitmap | undefined
@@ -73,6 +78,7 @@ function RedactionEditor({ record, evidence, token }: { record: Case; evidence: 
   function invalidate() {
     setReviewed(false)
     setApproved(undefined)
+    setMapTimeline(undefined)
     setError('')
   }
 
@@ -192,10 +198,13 @@ function RedactionEditor({ record, evidence, token }: { record: Case; evidence: 
         onClick={() => void approve()}>Prepare redacted export</button>
       {approved && <>
         <p role="status">Redacted export ready. The manifest records the original and exported SHA-256 checksums.</p>
+        {canShowMap && <label className="checkbox"><input type="checkbox" checked={includeMap}
+          onChange={event => setMapTimeline(event.target.checked ? record.timeline : undefined)} />Include camera schematic in print</label>}
+        {includeMap && <PrintMapPreview timeline={record.timeline} />}
         <div className="camera-actions">
           <button onClick={() => downloadFile(approved.png, `${stem}.png`)}>Download redacted image</button>
           <button onClick={() => saveManifest(approved)}>Download integrity manifest</button>
-          <button onClick={() => printRedactedCase(record, { png: approved.png, sha256: approved.checksum, position })}>Print with redacted image</button>
+          <button onClick={() => printRedactedCase(record, { png: approved.png, sha256: approved.checksum, position, includeMap })}>Print with redacted image</button>
         </div>
       </>}
     </>}
