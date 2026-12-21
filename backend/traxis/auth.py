@@ -69,6 +69,7 @@ def authorize(role):
                 if role not in member.roles:
                     raise HTTPException(403, "Your account lacks this permission.")
                 request.state.actor = member.display_name
+                request.state.actor_id = member.user_id
                 audit_access(request, str(member.user_id), role)
                 return
         raise HTTPException(401, "Invalid access token.", headers={"WWW-Authenticate": "Bearer"})

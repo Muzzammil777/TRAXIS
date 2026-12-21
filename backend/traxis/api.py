@@ -21,6 +21,7 @@ from starlette.datastructures import UploadFile
 
 from .config import ConfigError, db_engine, check_connection, setting
 from .auth import can_view, can_ingest, complete_audit
+from .appearance import enabled as appearance_enabled, maintain_appearance, router as appearance_router
 from .staff import router as staff_router
 from .governance import router as governance_router
 from .camera_connections import router as camera_connections_router
@@ -79,6 +80,7 @@ async def lifespan(app: FastAPI):
     store = EvidenceStore(url, bucket, secret)
     provider = None
     worker = None
+    appearance_cleanup = None
     stop_worker = Event()
     try:
         try:
@@ -102,11 +104,15 @@ async def lifespan(app: FastAPI):
         app.state.email_provider_configured = provider is not None
         if provider:
             worker = asyncio.create_task(run_email_worker(engine, provider, stop_worker))
+        if appearance_enabled():
+            appearance_cleanup = asyncio.create_task(maintain_appearance(engine, stop_worker))
         yield
     finally:
         stop_worker.set()
         if worker:
             await worker
+        if appearance_cleanup:
+            await appearance_cleanup
         if provider:
             provider.client.close()
         store.client.close()
@@ -127,6 +133,7 @@ app.include_router(staff_router)
 app.include_router(governance_router)
 app.include_router(router)
 app.include_router(investigations_router)
+app.include_router(appearance_router)
 app.include_router(camera_connections_router)
 app.include_router(review_router)
 app.include_router(case_actions_router)

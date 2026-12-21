@@ -30,6 +30,7 @@ function groupSightings(rows: Sighting[]) {
   )
 }
 
+const PhotoSearch = lazy(() => import('./photoSearch').then(module => ({ default: module.PhotoSearch })))
 const DemoStory = lazy(() => import('./demo'))
 
 function App() {
@@ -67,6 +68,16 @@ function App() {
   const [refreshed, setRefreshed] = useState(false)
   const [more, setMore] = useState(false)
   const [detail, setDetail] = useState<Sighting | null>(null)
+  const [photoEnabled, setPhotoEnabled] = useState(false)
+  const [photoOpen, setPhotoOpen] = useState(false)
+  useEffect(() => {
+    if (tab !== 'Plate search' || !staff?.roles.includes('case') || demo) return
+    const controller = new AbortController()
+    readJson<{ enabled: boolean }>('search/image', staff.token, controller.signal).then(result => {
+      if (!controller.signal.aborted) setPhotoEnabled(result.enabled)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [tab, staff, demo])
   const [searchOpened, setSearchOpened] = useState(false)
   const [fromSearch, setFromSearch] = useState(false)
   const searchScroll = useRef(0)
@@ -153,6 +164,8 @@ function App() {
 
   function lock(revoke = true) {
     setDemo(false)
+    setPhotoEnabled(false)
+    setPhotoOpen(false)
     if (revoke && staff) void request('staff/logout', staff.token, AbortSignal.timeout(8000), {}).catch(() => {})
     setStaff(null)
     session.current += 1
@@ -321,7 +334,15 @@ function App() {
           </div>
         )}
         {searchOpened && <div hidden={tab !== 'Plate search'}>
-          <PlateSearch token={token} open={id => void openSighting(id)} />
+          {photoEnabled && staff?.roles.includes('case') && <nav className="camera-actions" aria-label="Vehicle search">
+            <button aria-pressed={!photoOpen} onClick={() => setPhotoOpen(false)}>By plate</button>
+            <button aria-pressed={photoOpen} onClick={() => setPhotoOpen(true)}>By photo</button>
+          </nav>}
+          {photoEnabled && photoOpen && staff?.roles.includes('case') && tab === 'Plate search'
+            ? <Suspense fallback={<Skeleton label="photo search" />}>
+              <PhotoSearch access={staff.token} viewToken={token} open={id => void openSighting(id)} />
+            </Suspense>
+            : <PlateSearch token={token} open={id => void openSighting(id)} />}
         </div>}
         {trafficOpened && <div hidden={tab !== 'Traffic'}>
           <Traffic token={token} open={id => void openSighting(id, true)} />
