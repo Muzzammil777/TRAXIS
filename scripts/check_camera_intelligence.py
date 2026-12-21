@@ -67,7 +67,7 @@ def test_ui(page):
     page.get_by_label("Evidence access token").fill("fixture-view")
     page.get_by_role("button", name="Unlock evidence").click()
     page.get_by_role("button", name="Camera intelligence", exact=True).click()
-    page.get_by_label("Camera", exact=True).select_option(label="Relocated calibration fixture")
+    page.get_by_role("combobox", name="Camera health feed").select_option(label="Relocated calibration fixture")
     expect(page.get_by_text("65.0 / 255", exact=True)).to_be_visible()
     page.get_by_label("Monitoring boundary", exact=False).fill("\n".join(", ".join(map(str, point)) for point in BOUNDARY))
     page.get_by_role("button", name="Inspect coverage").click()

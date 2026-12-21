@@ -197,13 +197,14 @@ export function CameraIntelligence({ token, cameras }: {
   }
 
   const latest = health?.samples.at(-1)?.diagnostics
-  const diagnostics = latest?.quality
+  const qualitySample = health?.samples.findLast(sample => sample.diagnostics.quality)
+  const diagnostics = qualitySample?.diagnostics.quality
   return <>
     <PageHeading title="Camera intelligence" />
     {error && <Feedback dismiss={() => setError('')}>{error}</Feedback>}
     <section className="panel control-form" aria-label="Historical camera health">
       <h2>Camera availability and quality</h2>
-      <label>Camera<select value={camera} onChange={event => { setCamera(event.target.value); setHealth(undefined) }}>
+      <label>Camera<select aria-label="Camera health feed" value={camera} onChange={event => { setCamera(event.target.value); setHealth(undefined) }}>
         <option value="">Choose a live camera</option>
         {cameras.filter(item => item.source_type === 'mjpeg').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
@@ -223,6 +224,7 @@ export function CameraIntelligence({ token, cameras }: {
             <div><dt>Nearly unchanged image</dt><dd>{diagnostics.unchanged_seconds.toFixed(1)} s</dd></div>
           </>}
         </dl>}
+        {qualitySample && <p>Image quality sample · {new Date(qualitySample.sampled_at).toLocaleString()}</p>}
         {diagnostics && (diagnostics.mean_brightness < 45 || diagnostics.highlight_fraction > .15 ||
           diagnostics.unchanged_seconds > 15 || diagnostics.sharpness < 70) && <p>
           {diagnostics.mean_brightness < 45 ? 'Check scene lighting. ' : ''}

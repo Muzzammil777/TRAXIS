@@ -253,14 +253,16 @@ def update_camera_details(camera_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
             raise HTTPException(404, "Camera not found.")
         relocated = camera.location_id != location.id
         camera.name, camera.location_id = body.name, location.id
-        if relocated:
+        calibration = current_calibrations(session, [camera_id]).get(camera_id) if relocated else None
+        calibration_changed = bool(calibration and any(calibration["configuration"].values()))
+        if calibration_changed:
             camera.revision += 1
             session.execute(text("""
                 INSERT INTO traxis.camera_calibrations (camera_id,revision,actor,configuration)
                 VALUES (:camera,:revision,:actor,jsonb_build_object('coverage_verified',false))
             """), {"camera": camera_id, "revision": camera.revision, "actor": request.state.actor})
         saved = camera_data(camera, location.name)
-    if relocated:
+    if calibration_changed:
         update_preview_revision(request.app.state, camera_id, saved["revision"], saved["mode"])
     return private_json(saved)
 
