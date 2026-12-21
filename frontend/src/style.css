@@ -614,3 +614,7 @@ dialog.activity { margin: auto; padding: 1rem; width: min(26rem, 94vw); max-heig
 .traffic-location-bars { list-style: none; padding: 0; }
 .traffic-location-bars li { display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(4rem, 1fr) auto; align-items: center; gap: .6rem; padding-block: .35rem; }
 .traffic-location-bars meter { width: 100%; }
+
+.traffic-heatmap { margin: .8rem 0; }
+.traffic-heatmap-canvas { min-height: 19rem; border-radius: 7px; }
+.traffic-heatmap figcaption { margin-top: .4rem; color: var(--muted); }

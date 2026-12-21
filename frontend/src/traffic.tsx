@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { captureTime, labels, localDateTime, readJson } from './api'
 import type { Sighting } from './api'
+import { TrafficEstimates } from './parking'
 import { TrafficInsights } from './trafficInsights'
 import { PageHeading } from './pageHeading'
 
@@ -293,10 +294,11 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
           setCamera(null)
           selectedBar.current?.focus()
         }} open={open} />}
-      <TrafficInsights key={windowParams(applied).toString()} query={windowParams(applied).toString()} token={token} />
+      <TrafficEstimates key={`estimates-${windowParams(applied)}`} query={windowParams(applied).toString()} token={token} />
+      <TrafficInsights key={`insights-${windowParams(applied)}`} query={windowParams(applied).toString()} token={token} />
       <section className="panel traffic-panel" aria-label="Camera availability">
         <h2>Camera availability</h2>
-        <p>Feed status at refresh. Past downtime is unavailable. A zero count means no stored passages.</p>
+        <p>Feed status at refresh. Open Traffic patterns and coverage for recorded availability. A zero count means no stored passages.</p>
         {report.camera_health.length ? <ul className="availability-list">{report.camera_health.map(row =>
           <li key={row.id}><strong>{row.name}</strong> <small>{row.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</small>
             <span>{healthLabels[row.status] ?? 'Unavailable'}{row.needs_recording_time && ' · Set recording time'}</span>
