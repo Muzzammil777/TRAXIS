@@ -33,10 +33,21 @@ export function Timeline({ entries, open, token, actions, details, initialSighti
   const [selection, setSelection] = useState<MapSelection | null>(() =>
     initialSightingId !== undefined && entries.some(row => row.id === initialSightingId)
       ? { id: initialSightingId, focus: false } : null)
+  const [playing, setPlaying] = useState(false)
   const timeline = useRef<HTMLOListElement>(null)
   const selectPin = useCallback((id: number) => setSelection({ id, focus: false }), [])
   const selected = entries.find(row => row.id === selection?.id)
     ?? entries.filter(row => row.observed_at).at(-1) ?? entries.at(-1)
+  useEffect(() => {
+    if (!playing) return
+    const timer = setTimeout(() => {
+      const index = entries.findIndex(row => row.id === selected?.id)
+      const next = entries[index + 1]
+      if (next) setSelection({ id: next.id, focus: false })
+      else setPlaying(false)
+    }, 2300)
+    return () => clearTimeout(timer)
+  }, [entries, playing, selected?.id])
   const mapped = entries.filter(row => row.latitude !== null && row.longitude !== null)
   const overlap = new Set(mapped.map(row => `${row.longitude},${row.latitude}`)).size < mapped.length
   useEffect(() => {
@@ -67,11 +78,23 @@ export function Timeline({ entries, open, token, actions, details, initialSighti
       </section>
       <section className="trajectory-panel">
       <h4>Timeline</h4>
-      <ol ref={timeline}>{entries.map((row, index) => <li key={row.id}>
+      {entries.length > 1 && <button type="button" onClick={() => {
+        if (!playing) setSelection({ id: entries[0].id, focus: false })
+        setPlaying(current => !current)
+      }}>{playing ? 'Pause sightings' : 'Play sightings'}</button>}
+      <ol ref={timeline} onKeyDown={event => {
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
+        const index = entries.findIndex(row => row.id === selected?.id)
+        const next = Math.min(entries.length - 1, Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)))
+        event.preventDefault()
+        setPlaying(false)
+        setSelection({ id: entries[next].id, focus: false })
+        timeline.current?.querySelectorAll<HTMLButtonElement>('li > button').item(next)?.focus()
+      }}>{entries.map((row, index) => <li key={row.id}>
         {index > 0 && row.elapsed_seconds !== null && <p className="timeline-interval">{elapsed(row.elapsed_seconds)}</p>}
         {row.network_status && <p className="timeline-network">{networkLabels[row.network_status]}</p>}
         {row.capture_order_uncertain && <p className="timeline-network">Capture order uncertain · shared timestamp</p>}
-        <button aria-pressed={row.id === selected?.id} onClick={() => setSelection({ id: row.id, focus: true })}>
+        <button aria-pressed={row.id === selected?.id} onClick={() => { setPlaying(false); setSelection({ id: row.id, focus: !matchMedia("(prefers-reduced-motion: reduce)").matches }) }}>
           <strong>{index + 1}. {row.camera}</strong>
           <span>{row.location ?? 'Camera location unavailable'}</span>
           <span>{row.captured_at ? 'LIVE' : 'REPLAY'} · {captureTime(row)}

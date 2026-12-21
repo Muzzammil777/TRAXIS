@@ -20,7 +20,7 @@ with server(["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.
              "--port", "4197", "--strictPort"], ROOT / "frontend", os.environ.copy(), preview):
     run("frontend/check_motion.py")
     run("scripts/check_operations_recovery.py")
-for name in ["citizen_locations", "traffic_trajectory", "milestone5", "staff_governance", "investigation_demo", "appearance", "camera_intelligence"]:
+for name in ["citizen_locations", "traffic_trajectory", "milestone5", "staff_governance", "investigation_demo", "appearance", "camera_intelligence", "casework"]:
     args = ["--screenshots", os.environ["TRAXIS_SCREENSHOTS"]] if name == "traffic_trajectory" and os.getenv(
         "TRAXIS_SCREENSHOTS"
     ) else []

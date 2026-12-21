@@ -39,3 +39,24 @@ export function downloadRedactedCase(record: ExportCase) {
   anchor.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+export function printRedactedCase(record: ExportCase) {
+  const frame = document.createElement('iframe')
+  frame.title = 'Redacted case print preview'
+  frame.className = 'case-print-frame'
+  document.body.append(frame)
+  const documentToPrint = frame.contentDocument
+  const destination = frame.contentWindow
+  if (!documentToPrint || !destination) {
+    frame.remove()
+    return
+  }
+  documentToPrint.title = `TRAXIS case ${record.id} redacted summary`
+  const container = documentToPrint.createElement('main')
+  container.style.cssText = 'font: 14px system-ui, sans-serif; margin: 2rem; white-space: pre-wrap; line-height: 1.65;'
+  container.textContent = redactedCaseText(record)
+  documentToPrint.body.append(container)
+  destination.addEventListener('afterprint', () => frame.remove(), { once: true })
+  destination.focus()
+  destination.print()
+}

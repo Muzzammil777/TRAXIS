@@ -130,3 +130,11 @@ Apply `0012_camera_intelligence` and set `TRAXIS_CAMERA_INTELLIGENCE=1` to colle
 Open **Camera intelligence** to inspect the last hour of health samples and evaluate coverage within a monitoring polygon. The north-up grid uses cell centers to estimate gaps and overlap. A historical date uses the calibration and the most recent nearby availability sample at that time. Missing samples are marked unknown. Sharpness, brightness, unchanged frames, reconnects, and crossings are diagnostics. Crossing counts apply to the current worker run.
 
 Run `python scripts/check_camera_intelligence.py` for the local calibration and coverage fixture. With the configured laptop models, run `python scripts/check_camera_load.py --calibrated --clip YOUR_SIMULATED_CLIP.mp4 --two-seconds 60 --four-seconds 60 --output camera-rehearsal.json` to benchmark calibrated synthetic feeds. Validate real placement, flow directions, and throughput independently.
+
+### Case work and shift handover
+
+Reviewers can assign a pending incident in Operations to a named staff member with review access. Set `TRAXIS_REVIEW_SLA_MINUTES` to change the 30-minute review escalation indicator. Case staff can open **Shift handover** in Cases to see open cases, pending reviews and the latest briefing notes. A case diary records decisions, recovery, case notes and evidence bookmarks. Play the confirmed timeline or use the up and down arrow keys within it. The camera wall has a fullscreen mode.
+
+Use **Print redacted summary** and the browser's PDF destination to save a report containing case status and confirmed timestamps. This print view excludes all photographs and private case details. Use authenticated evidence inspection to review originals.
+
+With disposable PostgreSQL and Chromium, run `python scripts/check_casework.py` to check assignment, case-scoped bookmarks, the diary and handover.

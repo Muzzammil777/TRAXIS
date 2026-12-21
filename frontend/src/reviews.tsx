@@ -8,12 +8,14 @@ import { confidence, EvidenceImage } from './evidence'
 import { ReplayExcerpt } from './replayExcerpt'
 import { AccessForm } from './operations'
 import type { SightingConnection } from './caseMap'
+import { IncidentAssignment } from './casework'
 import { PageHeading } from './pageHeading'
 
 type Category = 'missing' | 'flagged'
 const categories = { missing: 'Reported missing', flagged: 'Flagged for operator review' }
 type Incident = {
   received_at?: string
+  review_overdue?: boolean
   id: number
   category: Category
   case_id: number | null
@@ -228,6 +230,8 @@ export function Incidents({ token, review, unlockReview, openCase }: {
         <p className="read-state uncertain">Observation time needed for owner email.</p>}
       {incident.status === 'pending' && (review ? <>
         <p>Reviewing as {review.name}</p>
+        {incident.review_overdue && <Feedback tone="warning">Review overdue.</Feedback>}
+        <IncidentAssignment key={incident.id} id={incident.id} token={review.token} />
         <ReviewActions key={incident.id} incident={incident} access={review.token} submit={updated => {
           setSelected(updated)
           setRows(current => current.filter(item => item.id !== updated.id))

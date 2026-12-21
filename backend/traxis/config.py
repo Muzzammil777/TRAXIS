@@ -52,3 +52,7 @@ if __name__ == "__main__":
     except Exception:
         raise SystemExit("PostgreSQL connection failed. Check DATABASE_URL and network access.") from None
     print("PostgreSQL connection verified over TLS.")
+
+def review_minutes():
+    value = os.getenv("TRAXIS_REVIEW_SLA_MINUTES", "30")
+    return int(value) if value.isdecimal() and 1 <= len(value) <= 4 and 1 <= int(value) <= 1440 else 30
