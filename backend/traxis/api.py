@@ -28,6 +28,7 @@ from .camera_intelligence import router as camera_intelligence_router, sample_ca
 from .camera_connections import router as camera_connections_router
 from .case_actions import router as case_actions_router
 from .casework import router as casework_router
+from .evaluation import router as evaluation_router
 from .citizen_reports import ReportRate, router as citizen_reports_router
 from .citizen_portal import configured_secret as citizen_secret, router as citizen_portal_router
 from .db import Camera, Location, Sighting
@@ -154,6 +155,7 @@ app.include_router(camera_intelligence_router)
 app.include_router(review_router)
 app.include_router(case_actions_router)
 app.include_router(casework_router)
+app.include_router(evaluation_router)
 app.include_router(traffic_router)
 app.include_router(traffic_insights_router)
 app.include_router(traffic_forecast_router)

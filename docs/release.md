@@ -30,4 +30,4 @@ For an authorized backup, establish a quiet window for ingestion and staff write
 
 ## TRAXIS 2.0 schema gate
 
-The API at this checkpoint requires the complete Alembic head `0017_parking_baselines`. Investigation matching is part of ordinary ingest and depends on `0010_investigations` even when every optional feature is off. Sighting intake checks the same readiness gate as `/api/ready` before saving evidence. Validate migrations and restoration with disposable databases. Keep the hosted stack on its existing version until a separate approved release can meet the migration and recovery prerequisites.
+The API at this checkpoint requires the complete Alembic head `0018_evaluation_reports`. Investigation matching is part of ordinary ingest and depends on `0010_investigations` even when every optional feature is off. Sighting intake checks the same readiness gate as `/api/ready` before saving evidence. Validate migrations and restoration with disposable databases. Keep the hosted stack on its existing version until a separate approved release can meet the migration and recovery prerequisites.
