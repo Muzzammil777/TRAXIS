@@ -7,7 +7,7 @@ import onnx
 import torch
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
-from appearance_worker import MODEL
+from appearance_model import MODEL
 
 
 def main():

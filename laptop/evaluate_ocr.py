@@ -105,6 +105,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("labels", nargs="?", type=Path, help="Private JSON manifest of held-out recordings")
     parser.add_argument("--hardware", help="CPU or laptop model and accelerator in use")
+    parser.add_argument("--aggregate", type=Path, help="Write the aggregate held-out report for Settings to this file")
     parser.add_argument("--smoke", action="store_true", help="Run the development clip offline without calculating accuracy")
     parser.add_argument("--watchlist", type=Path, help="Private JSON list for offline candidate scoring only")
     parser.add_argument("--sample-hz", type=float, default=1)
@@ -113,7 +114,7 @@ def main():
         parser.error("Choose a sample rate from 0.2 to 5 Hz.")
     cv2.setNumThreads(1)
     if args.smoke:
-        if args.labels or args.watchlist:
+        if args.labels or args.watchlist or args.aggregate:
             parser.error("Omit the manifest and watchlist for a development smoke check.")
         clip = (CLIPS / "first.mp4").resolve()
         if not clip.is_file():
@@ -153,6 +154,14 @@ def main():
     readable = len(observations) - unreadable
     exact_readable = sum(row["result"] == "exact_full_plate" and row["classification"] == "readable"
                          for row in observations)
+    if args.aggregate:
+        aggregate = {
+            "format": "traxis-evaluation-v1", "kind": "ocr", "source": "held-out-replay",
+            "readable": readable, "exact": exact, "missed": sum(not row["detected"] for row in observations),
+            "total": len(observations), "false_candidates": candidates["false"] if watchlist is not None else None,
+        }
+        args.aggregate.write_text(json.dumps(aggregate, indent=2) + '\n', encoding='utf-8')
+        return
     report = {
         "hardware": args.hardware, "os": platform.platform(), "source": "REPLAY", "sample_hz": args.sample_hz,
         "labelled_clips": len(groups), "labelled_passages": len(observations), "exact_full_plates": exact,

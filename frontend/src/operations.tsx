@@ -6,6 +6,7 @@ import type { Sighting } from './api'
 import { StaffAccess } from './staffAccess'
 import { CameraCalibration } from './cameraIntelligence'
 import { ParkingSettings } from './parking'
+import { EvaluationWorkspace } from './evaluation'
 import { Governance } from './governance'
 import { SystemHealth, workerLabels } from './systemHealth'
 import { CameraRegistration } from './cameraRegistration'
@@ -407,6 +408,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
       <SystemHealth admin={admin} />
       <Governance admin={admin} />
       <ParkingSettings admin={admin} cameras={configs} />
+      <EvaluationWorkspace key={admin} admin={admin} />
       {saved && <Feedback tone="success" dismiss={() => setSaved('')}>{saved}</Feedback>}
       {error && <Feedback retry={!ready ? () => {
         setError(''); setAttempt(value => value + 1)

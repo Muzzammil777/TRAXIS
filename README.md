@@ -160,3 +160,13 @@ Run `python scripts/check_evidence_redaction.py` with disposable PostgreSQL and 
 Traffic patterns can plot passage volume at recorded camera positions and flag a longer observed median on an eligible link compared with the same window a week earlier. The next-hour live-volume baseline requires three comparable weeks with sufficient coverage and shows their observed range. Parking estimates require an administrator to attest a known occupancy and select calibrated directional gates. The estimate becomes unavailable when a gate stops reporting, its counters reset, or the baseline expires.
 
 Run `python scripts/check_traffic_insights.py` and `python scripts/check_traffic_estimates.py` with the disposable PostgreSQL and Chromium fixture setup.
+
+### Performance evaluation
+
+Import aggregate JSON in **Settings → Performance evaluations**. The workspace distinguishes synthetic fixtures, held-out replay and physical cameras. It stores counts and timing metrics. Keep private sample labels and files off the API and out of Git.
+
+- Appearance: `python laptop/evaluate_appearance.py PRIVATE_MANIFEST.json --model data/models/mobilenet-v3-small.onnx --source held-out-replay --threshold 0.8 > appearance-aggregate.json`. The manifest contains `gallery` and `queries` arrays of objects with a relative `file` and a `vehicle` identity. Use different actual crops for each entry and include query vehicles absent from the gallery. Preselect the threshold using separate development identities. The evaluator ranks candidates on CPU using the worker's embedding. The example threshold is for evaluation only.
+- OCR: use the existing held-out evaluator with `--aggregate ocr-aggregate.json` to export counts without labelled samples.
+- Camera load: run `python scripts/summarize_feed_evaluation.py MEASUREMENT.json --source synthetic --window 1 > feed-aggregate.json` to summarize a local fixture measurement. It also accepts a single measurement object. Choose the source corresponding to the actual measurement.
+
+Run `python scripts/check_evaluation.py` with disposable PostgreSQL and Chromium.
