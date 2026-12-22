@@ -78,6 +78,8 @@ def check(browser, mobile):
 
     def tab(name):
         button(name).click()
+        expect(button(name)).to_have_attribute("aria-current", "page")
+        expect(button(name)).to_be_in_viewport(ratio=0.99)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
 
     def unlock():
@@ -102,6 +104,13 @@ def check(browser, mobile):
     page.get_by_label("Incident status").select_option("confirmed")
     expect(page.get_by_text("No confirmed incidents.")).to_be_visible()
     if mobile:
+        button("All pages").click()
+        expect(button("All pages")).to_have_attribute("aria-expanded", "true")
+        expect(button("Operations")).to_be_focused()
+        expect(button("Settings")).to_be_in_viewport(ratio=0.99)
+        page.keyboard.press("Escape")
+        expect(button("All pages")).to_be_focused()
+        expect(button("All pages")).to_have_attribute("aria-expanded", "false")
         page.evaluate("scrollTo(0, 80)")
         before = page.evaluate("scrollY")
         assert before > 0
@@ -157,11 +166,21 @@ def check(browser, mobile):
     release("sightings", skeleton=False)
     expect(button("Refresh")).to_be_enabled()
     tab("Plate search")
+    data["sightings"] = [ROW, dict(ROW, id=2)]
     held["sightings"] = []
     page.get_by_label("Plate", exact=True).fill("DEMO1")
     button("Search").click()
     release("sightings")
-    expect(page.locator(".search-result-row")).to_be_visible()
+    results = page.locator(".search-result-row")
+    expect(results).to_have_count(2)
+    expect(results.first).to_be_visible()
+    rows = results.evaluate_all("""buttons => buttons.map(button => ({
+        tint: getComputedStyle(button).backgroundColor,
+        lines: [button, button.parentElement].some(el =>
+            el.offsetHeight !== el.clientHeight)
+    }))""")
+    assert not any(row["lines"] for row in rows), rows
+    assert rows[0]["tint"] != rows[1]["tint"], rows
     data["sightings"] = []
     button("Search").click()
     expect(page.get_by_text("No sightings match this plate.")).to_be_visible()
@@ -214,7 +233,11 @@ def check(browser, mobile):
     button("Back to camera totals").click()
     expect(button("West gate, 4 passages")).to_be_focused()
     print("Traffic, retry, drill-down passed", flush=True)
+    if mobile:
+        button("All pages").click()
     tab("Settings")
+    if mobile:
+        expect(button("All pages")).to_have_attribute("aria-expanded", "false")
     held["cameras"] = []
     unlock()
     release("cameras")

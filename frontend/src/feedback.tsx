@@ -62,7 +62,7 @@ export function Skeleton({ label, layout = 'list' }: {
 // Store only section and severity for this unlocked session. No free text, IDs or owner data.
 export const ActivityContext = createContext('')
 type Entry = { section: string; tone: keyof typeof labels; time: number }
-export function Activity() {
+export function Activity({ icon }: { icon: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [entries, setEntries] = useState<Entry[]>([])
   useEffect(() => {
@@ -78,7 +78,7 @@ export function Activity() {
     return () => window.removeEventListener('traxis:feedback', add)
   }, [])
   return <>
-    <button onClick={() => dialog.current?.showModal()}>Activity</button>
+    <button title="Activity" onClick={() => dialog.current?.showModal()}>{icon}<span>Activity</span></button>
     <dialog className="activity panel" ref={dialog} aria-label="Workspace activity">
       <div className="incident-title"><h2>Workspace activity</h2>
         <button onClick={() => dialog.current?.close()}>Close</button></div>

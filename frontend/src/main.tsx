@@ -1,5 +1,6 @@
 import { Corrections } from './corrections'
-import { Feedback, Activity, ActivityContext, Skeleton } from './feedback'
+import { Feedback, ActivityContext, Skeleton } from './feedback'
+import { WorkspaceNav, type WorkspacePage } from './workspaceNav'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -15,6 +16,7 @@ import { Traffic } from './traffic'
 import { PageHeading } from './pageHeading'
 import { StaffAccess } from './staffAccess'
 import './style.css'
+import './workspaceNav.css'
 
 function groupSightings(rows: Sighting[]) {
   const clips = new Map<string, Sighting[]>()
@@ -35,8 +37,7 @@ const PhotoSearch = lazy(() => import('./photoSearch').then(module => ({ default
 const DemoStory = lazy(() => import('./demo'))
 
 function App() {
-  const tabs = ['Operations', 'Sightings', 'Plate search', 'Cases', 'Watchlist', 'Traffic', 'Camera intelligence', 'Settings'] as const
-  const [tab, setTab] = useState<typeof tabs[number]>('Operations')
+  const [tab, setTab] = useState<WorkspacePage>('Operations')
   const [demo, setDemo] = useState(false)
   const [token, setToken] = useState('')
   const [staffLogin, setStaffLogin] = useState(false)
@@ -234,20 +235,14 @@ function App() {
 
   return (
     <StaffAccess.Provider value={staff}><div className="app-shell workspace-open">
-      <header className="masthead">
-        <div className="identity"><strong>TRAXIS</strong></div>
-        <nav className="main-nav" aria-label="Workspace">{tabs.map(item =>
-          <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => {
-            setError('')
-            setRefreshed(false)
-            if (item !== 'Cases' || tab !== 'Cases') setCaseDestination(null)
-            if (item === 'Plate search') setSearchOpened(true)
-            if (item === 'Traffic') setTrafficOpened(true)
-            setTab(item)
-          }}>{item}</button>)}</nav>
-        <Activity />
-        <button className="workspace-lock" onClick={() => lock()} disabled={busy}>{staff ? 'Sign out' : 'Lock workspace'}</button>
-      </header>
+      <WorkspaceNav current={tab} signOut={Boolean(staff)} lock={() => lock()} busy={busy} select={item => {
+        setError('')
+        setRefreshed(false)
+        if (item !== 'Cases' || tab !== 'Cases') setCaseDestination(null)
+        if (item === 'Plate search') setSearchOpened(true)
+        if (item === 'Traffic') setTrafficOpened(true)
+        setTab(item)
+      }} />
       <main><ActivityContext.Provider value={tab}>
         {tab === 'Sightings' && <PageHeading title="Recorded sightings">
           {fromSearch && <button onClick={() => {

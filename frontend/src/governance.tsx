@@ -59,7 +59,7 @@ export function Governance({ admin }: { admin: string }) {
       <button disabled={busy}>Save hold</button>
     </form>
     {audit && <section aria-label="Access log"><h3>Recent access events</h3>
-      {audit.length ? <ul>{audit.map(row => <li key={row.id}>
+      {audit.length ? <ul className="case-activity">{audit.map(row => <li key={row.id}>
         <strong>{row.action}</strong>{row.resource_id && ` #${row.resource_id}`}
         <p>{new Date(row.occurred_at).toLocaleString()} · {row.actor} · {row.http_status ?? 'Outcome unavailable'}</p>
       </li>)}</ul> : <p>No access events recorded.</p>}

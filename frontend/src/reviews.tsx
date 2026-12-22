@@ -384,7 +384,12 @@ export function PlateSearch({ token, open }: { token: string; open: (id: number)
           <span>{numbers.has(row.id) && <span className="plate-result-pin">{numbers.get(row.id)}. </span>}
             {row.camera}<small>Sighting #{row.id} · {row.captured_at ? 'LIVE' : 'REPLAY'}</small></span>
           <span>{captureTime(row)}{!row.observed_at && !row.captured_at && <small>Clip {timecode(row.timestamp_ms)}</small>}</span>
-          <span><span>{reviewText(row)}</span><small>{labels[row.read_status]}</small></span>
+          <span>
+            <span className={row.review_statuses?.length === 1 ? `review-state ${row.review_statuses[0]}` : undefined}>
+              {reviewText(row)}
+            </span>
+            <small className={row.read_status}>{labels[row.read_status]}</small>
+          </span>
         </button>
       </li>)}</ul></> : <p className="empty">No sightings match this plate.</p>}
       {more && <button className="more" disabled={busy} onClick={() => void search(applied, rows.at(-1)?.id)}>Load older sightings</button>}
