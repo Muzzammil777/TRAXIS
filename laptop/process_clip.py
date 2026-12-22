@@ -101,14 +101,14 @@ class Track:
                 # Two distinct readings already establish a conflict.
                 if candidate.confident_text and len(self.confident_reads) < 2:
                     self.confident_reads.add(candidate.normalized)
-                if candidate.needs_lookalike_check and len(self.confident_reads) == 1:
+                if candidate.reliable and len(self.confident_reads) == 1:
                     # A small change in contrast can expose an unstable lookalike.
                     # This second pass can only veto readability. Keep original text and pixels.
                     smooth = cv2.GaussianBlur(plate, (3, 3), .7)
                     sharper = cv2.addWeighted(plate, 2, smooth, -1, 0)
                     check = Candidate(candidate.timestamp_ms, candidate.vehicle_confidence)
                     check.record_ocr(ocr.predict(sharper), plate.shape)
-                    if candidate.conflicts_with(check):
+                    if check.reliable:
                         self.confident_reads.add(check.normalized)
                 break
         self.sample(candidate, plate, vehicle, frame)

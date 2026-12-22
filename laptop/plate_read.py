@@ -7,10 +7,6 @@ from statistics import mean
 
 OCR_REVIEW_THRESHOLD = .80
 MIN_PLATE_HEIGHT = 12
-# Same pairs as the optional lookalike search. Used only to flag uncertainty.
-LOOKALIKE_PAIRS = ("O0", "I1", "B8", "S5")
-LOOKALIKES = str.maketrans({letter: digit for letter, digit in LOOKALIKE_PAIRS})
-AMBIGUOUS_CHARS = frozenset("".join(LOOKALIKE_PAIRS))
 
 
 def read_status(key, reliable, confident_reads):
@@ -66,18 +62,10 @@ class Candidate:
         # Even an undersampled crop can contradict another frame.
         return len(self.normalized) >= 4 and (self.ocr_confidence or 0) >= OCR_REVIEW_THRESHOLD
 
-    @property
-    def needs_lookalike_check(self):
-        return self.reliable and not AMBIGUOUS_CHARS.isdisjoint(self.normalized)
-
     def rank(self):
         return (self.reliable, len(self.normalized) >= 4, bool(self.normalized),
                 self.plate_confidence is not None, self.ocr_confidence or 0,
                 self.plate_confidence or 0, self.plate_area, self.vehicle_confidence)
-
-    def conflicts_with(self, other):
-        return (self.reliable and other.reliable and self.normalized != other.normalized
-                and self.normalized.translate(LOOKALIKES) == other.normalized.translate(LOOKALIKES))
 
 
 def overlaps_another_vehicle(plate, track_id, vehicles):

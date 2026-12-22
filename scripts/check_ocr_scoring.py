@@ -31,15 +31,10 @@ def check_plate_reads():
     assert not tiny.reliable and strong.rank() > tiny.rank()
     assert observe("TEST01", .8, height=12).reliable
     assert padded.rank() > observe("TES", .99).rank()
-    assert strong.needs_lookalike_check and not tiny.needs_lookalike_check
-    assert not observe("DEFT", .95).needs_lookalike_check
-    assert strong.conflicts_with(observe("TESTOI", .96))
-    assert observe("LABS", .92).conflicts_with(observe("LA85", .9))
-    assert not strong.conflicts_with(observe("TEST01", .92))
-    assert not strong.conflicts_with(observe("TESTOI", .6))
-    assert not strong.conflicts_with(observe("REST01", .9))
+    assert not observe("TESTOI", .6).reliable
     assert read_status(strong.normalized, strong.reliable, {"TEST01"}) == "readable"
     assert read_status(strong.normalized, strong.reliable, {"TEST01", "TESTOI"}) == "uncertain"
+    assert read_status(strong.normalized, strong.reliable, {"TEST01", "REST01"}) == "uncertain"
     assert read_status(tiny.normalized, tiny.reliable, {"TEST01"}) == "uncertain"
     assert read_status("", False, set()) == "unreadable"
     for invalid in [None, [], [.9] * 3, [1., 1., float("nan"), 1.], -1., 1.1]:

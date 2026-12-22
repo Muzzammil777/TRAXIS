@@ -21,8 +21,6 @@ from process_clip import crop, jpeg, load_models, passages
 
 
 REGION = [[.36, .4], [.64, .4], [.64, .68], [.36, .68]]
-LABELS = ("TEST042", "DEMO4826", "LAB0846", "MOCK324", "SYN76543", "XTEST77")
-SCALES = (.10, .13, .16, .19, .22, .25, .28, .30)
 
 
 def draw_car(label, font):
@@ -128,9 +126,20 @@ def check_passage_gap(models, font):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--font", default="DejaVuSans-Bold.ttf", help="Path to a TrueType font")
+    parser.add_argument("--alternate", action="store_true", help="Change the labels, distances, font and lane offset")
+    parser.add_argument("--font", help="Override the TrueType font path")
     args = parser.parse_args()
-    font = ImageFont.truetype(args.font, 56)
+    if args.alternate:
+        labels = ("SAMPLE31", "SIM004", "PROTO81", "UNIT502", "ALPHA93", "LABX765")
+        scales = (.14, .17, .20, .23, .26, .29, .32, .36)
+        offsets = (20, 30, 40)
+        default_font = "DejaVuSansMono-Bold.ttf"
+    else:
+        labels = ("TEST042", "DEMO4826", "LAB0846", "MOCK324", "SYN76543", "XTEST77")
+        scales = (.10, .13, .16, .19, .22, .25, .28, .30)
+        offsets = (-10, 0, 10)
+        default_font = "DejaVuSans-Bold.ttf"
+    font = ImageFont.truetype(args.font or default_font, 56)
     cv2.setNumThreads(1)
     blank = np.zeros((810, 1440, 3), np.uint8)
     assert crop(blank, (-10, 0, -5, 40)).size == 0
@@ -140,10 +149,10 @@ def main():
     for focus in (False, True):
         assert not passage(models, [blank], focus)
         counts = Counter(passages=0, detected=0, exact=0, wrong_readable=0, correct_readable=0, uncertain=0, extra=0)
-        for label in LABELS:
+        for label in labels:
             car = draw_car(label, font)
-            for scale in SCALES:
-                frames = [scene(car, scale, x) for x in (-10, 0, 10)]
+            for scale in scales:
+                frames = [scene(car, scale, x) for x in offsets]
                 records = passage(models, frames, focus)
                 counts["passages"] += 1
                 if not records:
@@ -157,7 +166,7 @@ def main():
                     counts["correct_readable" if correct else "wrong_readable"] += 1
                 else:
                     counts[row["read_status"]] += 1
-        print(json.dumps(dict(fictional=True, focus_detection=focus, **counts)), flush=True)
+        print(json.dumps(dict(fictional=True, alternate=args.alternate, focus_detection=focus, **counts)), flush=True)
         assert counts["detected"] and counts["exact"] and not counts["extra"]
     check_passage_gap(models, font)
 
