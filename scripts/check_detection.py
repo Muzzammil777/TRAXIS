@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from time import monotonic
 from unittest.mock import patch
 
@@ -16,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "laptop"))
 from camera_quality import detection_window
 from camera_worker import CameraRun, Frame
-from process_clip import crop, jpeg, load_models
+from process_clip import crop, jpeg, load_models, passages
 
 
 REGION = [[.36, .4], [.64, .4], [.64, .68], [.36, .68]]
@@ -108,6 +109,23 @@ def passage(models, frames, focus):
     return records
 
 
+def check_passage_gap(models, font):
+    # At one sample per second ByteTrack can retain an ID across six empty seconds.
+    car = draw_car("TEST042", font)
+    blank = np.full((810, 1440, 3), 40, np.uint8)
+    with TemporaryDirectory() as work:
+        clip = Path(work) / "fictional.mp4"
+        writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 1, (1440, 810))
+        assert writer.isOpened()
+        try:
+            for second in range(12):
+                writer.write(blank if 3 <= second < 9 else scene(car, .67, second % 3 * 10))
+        finally:
+            writer.release()
+        tracks = list(passages(clip, models, stride=1))
+        assert len(tracks) == 2 and tracks[0].last_seen_ms < 3000 and tracks[1].start_ms >= 9000
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font", default="DejaVuSans-Bold.ttf", help="Path to a TrueType font")
@@ -141,6 +159,7 @@ def main():
                     counts[row["read_status"]] += 1
         print(json.dumps(dict(fictional=True, focus_detection=focus, **counts)), flush=True)
         assert counts["detected"] and counts["exact"] and not counts["extra"]
+    check_passage_gap(models, font)
 
 
 if __name__ == "__main__":

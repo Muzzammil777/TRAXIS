@@ -47,6 +47,7 @@ if ($LASTEXITCODE -eq 0) { Move-Item -Force data/models/yolo11n.pt.part data/mod
 - TRAXIS saves the full camera frame associated with the selected track reading and keeps its plate crop separately. A plate whose center falls inside another tracked vehicle is skipped for that frame to avoid assigning it to the wrong vehicle. Missing or unusable text is marked **Unreadable**.
 - OCR confidence averages the scores for the actual plate characters, excluding separators and unused model slots. A readable result needs at least four characters, a plate crop at least 12 pixels tall, mean confidence of at least 80%, and at least 50% for each scored character. Conflicting high-confidence text within a passage keeps it **Uncertain**. These are review thresholds. Even a high score can be wrong.
 - For a potentially readable plate containing O/0, I/1, B/8 or S/5, the worker checks a mildly sharpened copy. If the two reliable results disagree only on these lookalikes, the passage stays **Uncertain**. This check never substitutes characters. Inspect the original crop before confirming a match. Previously stored sightings remain unchanged.
+- The clip importer and camera worker close a passage when a sample shows the vehicle has been absent for more than three seconds. A later appearance can count as a separate passage even when the tracker reuses its ID.
 
 ### Verify the database, migrate, and start
 

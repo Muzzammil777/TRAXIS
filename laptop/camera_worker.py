@@ -26,7 +26,9 @@ from ultralytics.utils.checks import check_yaml
 
 from camera_quality import crossing_direction, detection_window, frame_quality
 from camera_sources import CameraSourceError, mjpeg_frames, read_first_mjpeg_frame, replay_frames
-from process_clip import Candidate, ROOT, Track, VEHICLE_CATEGORIES, VEHICLE_CLASSES, crop, load_models, submit
+from process_clip import (
+    Candidate, PASSAGE_GAP_MS, ROOT, Track, VEHICLE_CATEGORIES, VEHICLE_CLASSES, crop, load_models, submit,
+)
 
 
 SPOOL = Path(os.environ.get("TRAXIS_CAMERA_SPOOL", ROOT / "data" / "evidence" / "pending"))
@@ -318,22 +320,23 @@ class CameraRun:
                 continue
             track_id = int(track_id)
             if track_id not in self.tracks:
-                self.tracks[track_id] = (self.track_type(track_id, frame.index, frame.timestamp_ms, frame.index),
-                                         frame.timestamp_ms, frame.digest, frame.at)
-            track, _, digest, best_at = self.tracks[track_id]
+                track = self.track_type(track_id, frame.index, frame.timestamp_ms)
+                self.tracks[track_id] = (track, frame.digest, frame.at)
+            track, digest, best_at = self.tracks[track_id]
             best = track.best
             candidate = Candidate(frame.timestamp_ms, float(score), vehicle_category=VEHICLE_CATEGORIES.get(int(category)))
             track.observe(frame.image, vehicle, candidate, plate_model, ocr, vehicles)
-            self.tracks[track_id] = (track, frame.timestamp_ms, digest, frame.at if track.best is not best else best_at)
+            self.tracks[track_id] = (track, digest, frame.at if track.best is not best else best_at)
         if self.crossing:
             self.crossing_anchors = {key: point for key, point in self.crossing_anchors.items() if key in visible}
-        expired = [key for key, (_, last, _, _) in self.tracks.items() if frame.timestamp_ms - last > 3000]
+        expired = [key for key, (track, _, _) in self.tracks.items()
+                   if frame.timestamp_ms - track.last_seen_ms > PASSAGE_GAP_MS]
         for key in expired:
             self.persist(self.tracks.pop(key))
 
     def persist(self, observation):
-        track, last_ms, digest, best_at = observation
-        self.save_sighting(self.config, track, digest, best_at.isoformat() if self.live else None, last_ms)
+        track, digest, best_at = observation
+        self.save_sighting(self.config, track, digest, best_at.isoformat() if self.live else None, track.last_seen_ms)
 
     def flush(self):
         for observation in self.tracks.values():

@@ -27,6 +27,7 @@ CLIPS = ROOT / "data" / "clips"
 WEIGHTS = ROOT / "data" / "models" / "yolo11n.pt"
 VEHICLE_CATEGORIES = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
 VEHICLE_CLASSES = list(VEHICLE_CATEGORIES)  # COCO car, motorcycle, bus and truck.
+PASSAGE_GAP_MS = 3000
 
 
 def load_models():
@@ -76,7 +77,7 @@ class Track:
     track_id: int
     first_frame: int
     start_ms: int
-    last_frame: int
+    last_seen_ms: int = field(init=False)
     frame_count: int = 0
     best: Candidate | None = None
     confident_reads: set[str] = field(default_factory=set)
@@ -86,6 +87,7 @@ class Track:
 
     def observe(self, frame, vehicle, candidate, detector, ocr, vehicles):
         self.frame_count += 1
+        self.last_seen_ms = candidate.timestamp_ms
         results = detector.predict(vehicle)
         plate = None
         for detection in sorted(results, key=lambda item: item.confidence, reverse=True):
@@ -165,12 +167,12 @@ def passages(video, models, stride):
                     if not vehicle.size:
                         continue
                     if track_id not in active:
-                        active[track_id] = Track(track_id, frame_index, timestamp_ms, frame_index)
+                        active[track_id] = Track(track_id, frame_index, timestamp_ms)
                     track = active[track_id]
-                    track.last_frame = frame_index
                     candidate = Candidate(timestamp_ms, confidence, vehicle_category=VEHICLE_CATEGORIES.get(category))
                     track.observe(frame, vehicle, candidate, plate_model, ocr, vehicles)
-            expired = [key for key, track in active.items() if frame_index - track.last_frame > 30 * stride]
+            # ByteTrack may reuse the ID after a long absence at low sample rates.
+            expired = [key for key, track in active.items() if timestamp_ms - track.last_seen_ms > PASSAGE_GAP_MS]
             for key in expired:
                 yield active.pop(key)
         if frame_index < 0:
