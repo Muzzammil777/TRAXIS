@@ -44,7 +44,10 @@ if ($LASTEXITCODE -eq 0) { Move-Item -Force data/models/yolo11n.pt.part data/mod
 
 - [Ultralytics YOLO11n](https://github.com/ultralytics/yolo11) detects COCO cars, motorcycles, buses and trucks. ByteTrack groups detections by vehicle passage.
 - [Open Image Models](https://github.com/ankandrew/open-image-models) supplies the YOLOv9-t plate detector. [Fast Plate OCR](https://github.com/ankandrew/fast-plate-ocr) supplies the CCT-XS v2 global OCR model. FastALPR downloads and caches both ONNX models when they first load. The three models run on CPU.
-- TRAXIS saves the full camera frame associated with the selected track reading and keeps its plate crop separately. OCR confidence is the mean of the returned character scores when the model provides per-character scores. A low-confidence, short or conflicting result is marked **Uncertain read**. Missing or unusable OCR text is marked **Unreadable**, and any available raw result and crop remain visible. Detector scores and OCR scores are model outputs.
+- TRAXIS saves the full camera frame associated with the selected track reading and keeps its plate crop separately. A plate whose center falls inside another tracked vehicle is skipped for that frame to avoid assigning it to the wrong vehicle. Missing or unusable text is marked **Unreadable**.
+- OCR confidence averages the scores for the actual plate characters, excluding separators and unused model slots. A readable result needs at least four characters, a plate crop at least 12 pixels tall, mean confidence of at least 80%, and at least 50% for each scored character. Conflicting high-confidence text within a passage keeps it **Uncertain**. These are review thresholds. Even a high score can be wrong.
+- For a potentially readable plate, the worker checks a mildly sharpened copy. If two reliable results disagree, even by one character such as O/0, the passage stays **Uncertain**. This check never substitutes characters. Inspect the original crop before confirming a match. Previously stored sightings remain unchanged.
+- The clip importer and camera worker close a passage when a sample shows the vehicle has been absent for more than three seconds. A later appearance can count as a separate passage even when the tracker reuses its ID.
 
 ### Verify the database, migrate, and start
 
@@ -447,6 +450,8 @@ Get-Content $traxisOcrReport
 ```
 
 The evaluator uses the same replay reader, detector, OCR and passage grouping as Operations. It matches detections to labels by time overlap. Accuracy is exact full-plate reads divided by all labelled readable passages, including missed detections. The report separates human-labelled unreadable passages, uncertain exact reads, unmatched detections and failure types. `first.mp4` is a development clip and is excluded.
+
+To compare the detector on one camera's lane, add `--region 0.36 0.40 0.64 0.68` to the evaluator command, replacing the example bounds with the left, top, right and bottom of your rectangle as fractions of the frame. Include all target vehicles' bottom centers within those bounds. Repeat with the same labels, rate and rectangle plus `--focus-detection`. Compare `exact_full_plates`, `exact_marked_readable`, `wrong_marked_readable` and `unmatched_detections` in the detailed reports. Use different clips for tuning and final evaluation.
 
 For an optional offline watchlist check, save a private file such as `data/clips/heldout-watchlist.json` containing a JSON list of test plate strings (for example, `["DEMO1234", "DEMO5678"]`). Add `--watchlist data/clips/heldout-watchlist.json` to the evaluator command. The report separates correct candidates, wrong matches disproved by a readable label, candidates with unreadable labels, and candidates outside labelled windows. It also reports the exact plate rate when the model marked the read readable. These figures do not measure live alerts: the local check does not evaluate watchlist activation dates, retirement, alert handling or email. No plate strings are included in the score report. Keep the footage, labels and watchlist out of Git.
 

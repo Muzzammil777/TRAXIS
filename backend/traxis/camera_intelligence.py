@@ -65,6 +65,7 @@ class Calibration(BaseModel):
     coverage: list[WorldPoint] | None = Field(default=None, min_length=3, max_length=20)
     coverage_verified: bool = False
     adaptive_sampling: bool = False
+    focus_detection: bool = False
 
     @model_validator(mode="after")
     def validate_geometry(self):
@@ -76,6 +77,8 @@ class Calibration(BaseModel):
             raise ValueError("Add the field-checked coverage polygon first.")
         if self.adaptive_sampling and not self.roi:
             raise ValueError("Draw a detection region before enabling adaptive sampling.")
+        if self.focus_detection and not self.roi:
+            raise ValueError("Draw a detection region before focusing detection.")
         return self
 
 
