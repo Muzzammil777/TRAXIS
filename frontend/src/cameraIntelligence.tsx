@@ -7,7 +7,7 @@ import { PageHeading } from './pageHeading'
 type Point = [number, number]
 type Settings = {
   heading?: number | null; field_of_view?: number | null; roi?: Point[] | null; crossing?: Point[] | null
-  coverage?: Point[] | null; coverage_verified?: boolean; adaptive_sampling?: boolean
+  coverage?: Point[] | null; coverage_verified?: boolean; adaptive_sampling?: boolean; focus_detection?: boolean
 }
 
 function parseGeometry(text: string): Point[] | null {
@@ -28,6 +28,7 @@ export function CameraCalibration({ id, admin, view, onSaved }: {
   const [revision, setRevision] = useState<number>()
   const [geometry, setGeometry] = useState<Settings>()
   const [roi, setRoi] = useState<Point[]>([])
+  const [focusDetection, setFocusDetection] = useState(false)
   const [crossing, setCrossing] = useState<Point[]>([])
   const [drawing, setDrawing] = useState<'roi' | 'crossing'>('roi')
   const [pointX, setPointX] = useState('0.5')
@@ -49,6 +50,7 @@ export function CameraCalibration({ id, admin, view, onSaved }: {
         setRevision(data.camera_revision)
         setGeometry(config)
         setRoi(config.roi ?? [])
+        setFocusDetection(config.focus_detection ?? false)
         setCrossing(config.crossing ?? [])
       })
       .catch(failure => { if (!controller.signal.aborted) setError(failure.message) })
@@ -86,7 +88,7 @@ export function CameraCalibration({ id, admin, view, onSaved }: {
         expected_camera_revision: revision, heading: numeric('heading'), field_of_view: numeric('fov'),
         roi: roi.length ? roi : null, crossing: crossing.length ? crossing : null,
         coverage: parseGeometry(String(fields.get('coverage'))), coverage_verified: fields.has('verified'),
-        adaptive_sampling: fields.has('adaptive'),
+        adaptive_sampling: fields.has('adaptive'), focus_detection: focusDetection,
       })
       const saved: { camera_revision: number } = await response.json()
       setRevision(saved.camera_revision)
@@ -132,9 +134,12 @@ export function CameraCalibration({ id, admin, view, onSaved }: {
         </div>
         <label>Region points (normalized x,y)<textarea value={roi.map(point => point.map(value => value.toFixed(4)).join(',')).join('\n')}
           readOnly rows={2} /></label>
-        <div className="camera-actions"><button type="button" onClick={() => setRoi([])}>Clear region</button>
+        <div className="camera-actions"><button type="button" onClick={() => { setRoi([]); setFocusDetection(false) }}>Clear region</button>
           <button type="button" onClick={() => setCrossing([])}>Clear crossing line</button>
           {!preview && <button type="button" onClick={() => setRefresh(n => n + 1)}>Refresh preview</button>}</div>
+        <label className="checkbox"><input type="checkbox" checked={focusDetection} disabled={roi.length < 3}
+          onChange={event => setFocusDetection(event.target.checked)} /> Focus detection on this region</label>
+        <small>For distant vehicles, outline the lane with room for the whole vehicle. The detector zooms in while evidence keeps the full frame.</small>
         <label>Coverage polygon (longitude, latitude)<textarea name="coverage" rows={4}
           defaultValue={geometry.coverage?.map(point => point.join(', ')).join('\n') ?? ''} /></label>
         <label className="checkbox"><input type="checkbox" name="verified" defaultChecked={geometry.coverage_verified} /> Coverage verified on site</label>

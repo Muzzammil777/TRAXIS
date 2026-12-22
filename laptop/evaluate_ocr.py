@@ -10,6 +10,7 @@ import sys
 import cv2
 
 from camera_worker import CameraRun
+from plate_read import read_status
 from process_clip import Track, CLIPS, ROOT, clip_digest, load_models
 
 sys.path.insert(0, str(ROOT / "backend"))
@@ -25,7 +26,7 @@ class EvaluationTrack(Track):
         gray = cv2.cvtColor(plate, cv2.COLOR_BGR2GRAY) if has_plate else None
         self.samples.append({
             "at": candidate.timestamp_ms, "text": plate_key(candidate.raw_ocr), "crop": has_plate,
-            "confidence": candidate.ocr_confidence or 0,
+            "confidence": candidate.ocr_confidence or 0, "reliable": candidate.reliable,
             "context": round(vehicle.size / frame.size, 4),
             "area": gray.size if has_plate else 0,
             "visible": round(float(((gray > 8) & (gray < 248)).mean()), 2) if has_plate else 0,
@@ -68,16 +69,14 @@ def load_labels(manifest):
     return groups
 
 
-def run_clip(clip, models, rate):
+def run_clip(clip, models, rate, *, calibration=None):
     results = []
 
     def collect(config, track, digest, captured_at, last_ms):
         data = track.metadata(config["name"], digest)
         candidate = consensus(track.samples)
         key = candidate["text"]
-        status = "unreadable" if not key else "uncertain"
-        if key and len(key) >= 4 and track.confident_reads == {key}:
-            status = "readable"
+        status = read_status(key, candidate["reliable"], track.confident_reads)
         baseline = next(row for row in track.samples if row["at"] == track.best.timestamp_ms)
         results.append({"trial": {"text": key, "classification": status, "crop": candidate["crop"],
                                   "quality": quality(candidate)},
@@ -86,7 +85,7 @@ def run_clip(clip, models, rate):
                         "crop": track.best.plate is not None})
 
     config = {"mode": "running", "source_type": "replay", "source_ref": str(clip.relative_to(CLIPS.resolve())),
-              "sample_hz": rate, "name": "Held-out replay"}
+              "sample_hz": rate, "name": "Held-out replay", "calibration": calibration or {}}
     run = CameraRun(config, None, None, save_sighting=collect, track_type=EvaluationTrack)
     try:
         while not run.stop.wait(.02):
@@ -109,7 +108,19 @@ def main():
     parser.add_argument("--smoke", action="store_true", help="Run the development clip offline without calculating accuracy")
     parser.add_argument("--watchlist", type=Path, help="Private JSON list for offline candidate scoring only")
     parser.add_argument("--sample-hz", type=float, default=1)
+    parser.add_argument("--region", nargs=4, type=float, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                        help="Normalized rectangular detection region shared by all input clips")
+    parser.add_argument("--focus-detection", action="store_true", help="Zoom the detector into --region")
     args = parser.parse_args()
+    calibration = {}
+    if args.region:
+        left, top, right, bottom = args.region
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            parser.error("Specify a positive rectangle within the normalized frame (0 to 1).")
+        calibration = {"roi": [[left, top], [right, top], [right, bottom], [left, bottom]],
+                       "focus_detection": args.focus_detection}
+    elif args.focus_detection:
+        parser.error("--focus-detection requires --region.")
     if not .2 <= args.sample_hz <= 5:
         parser.error("Choose a sample rate from 0.2 to 5 Hz.")
     cv2.setNumThreads(1)
@@ -119,7 +130,7 @@ def main():
         clip = (CLIPS / "first.mp4").resolve()
         if not clip.is_file():
             parser.error("Place first.mp4 in data/clips for the smoke check.")
-        results = run_clip(clip, load_models(), args.sample_hz)
+        results = run_clip(clip, load_models(), args.sample_hz, calibration=calibration)
         print(json.dumps({"smoke_clip": clip.name, "source": "REPLAY", "sample_hz": args.sample_hz,
                           "passages": len(results), "plate_crops": sum(row["crop"] for row in results),
                           "read_classifications": Counter(row["classification"] for row in results),
@@ -141,7 +152,7 @@ def main():
     extras = 0
     candidates = Counter()
     for clip, labels in groups.items():
-        detections = run_clip(clip, models, args.sample_hz)
+        detections = run_clip(clip, models, args.sample_hz, calibration=calibration)
         rows, extra, counts = score(labels, detections, watchlist)
         alternative, _, tally = score(labels, [dict(row, **row["trial"]) for row in detections], watchlist)
         trial.extend(dict(row, clip=clip.name) for row in alternative)
@@ -164,6 +175,9 @@ def main():
         return
     report = {
         "hardware": args.hardware, "os": platform.platform(), "source": "REPLAY", "sample_hz": args.sample_hz,
+        "region": args.region, "focus_detection": args.focus_detection,
+        "wrong_marked_readable": sum(row["result"] == "wrong_plate" and row["classification"] == "readable"
+                                     for row in observations),
         "labelled_clips": len(groups), "labelled_passages": len(observations), "exact_full_plates": exact,
         "exact_marked_readable": exact_readable,
         "labelled_readable_passages": readable, "exact_rate": exact / readable if readable else None,

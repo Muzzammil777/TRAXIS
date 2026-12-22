@@ -24,13 +24,16 @@ def test_api(client):
     })
     path = f"cameras/{camera['id']}/calibration"
     config = {"expected_camera_revision": camera["revision"], "coverage": COVERAGE, "coverage_verified": True,
+              "focus_detection": True,
               "roi": [[.1, .2], [.8, .2], [.8, .9], [.1, .9]], "crossing": [[.2, .5], [.7, .5]]}
     assert client.post(path, headers=auth("view"), json=config).status_code == 401
+    assert client.post(path, headers=auth("admin"), json=dict(config, roi=None)).status_code == 422
     assert client.post(path, headers=auth("admin"), json=dict(config, crossing=[[.5, .5], [.5, .5]])).status_code == 422
     revision = post(client, path, "admin", config)["camera_revision"]
     assert client.post(path, headers=auth("admin"), json=config).status_code == 409
     agent = next(row for row in get(client, "agent/cameras", "ingest") if row["id"] == camera["id"])
     assert agent["calibration"]["roi"] == config["roi"]
+    assert agent["calibration"]["focus_detection"] is True
     deadline = monotonic() + 15
     samples = []
     while monotonic() < deadline:
@@ -77,9 +80,23 @@ def test_ui(page):
     page.get_by_role("button", name="Unlock", exact=True).click()
     page.get_by_text("Calibrate camera", exact=True).click()
     page.get_by_label("Heading (degrees)").fill("90")
+    focus = page.get_by_role("checkbox", name="Focus detection on this region")
+    expect(focus).to_be_disabled()
+    expect(focus).not_to_be_checked()
+    for x, y in [(.36, .4), (.64, .4), (.64, .68), (.36, .68)]:
+        page.get_by_label("Point X").fill(str(x))
+        page.get_by_label("Point Y").fill(str(y))
+        page.get_by_role("button", name="Add calibration point").click()
+    focus.check()
     page.get_by_label("Coverage polygon", exact=False).fill("\n".join(", ".join(map(str, point)) for point in COVERAGE))
     page.get_by_role("button", name="Save calibration").click()
     expect(page.get_by_text("Calibration saved. The worker will reload this camera.")).to_be_visible()
+    page.get_by_role("button", name="Clear region").click()
+    expect(focus).not_to_be_checked()
+    expect(focus).to_be_disabled()
+    page.get_by_text("Calibrate camera", exact=True).click()
+    page.get_by_text("Calibrate camera", exact=True).click()
+    expect(focus).to_be_checked()
 
 
 def main():

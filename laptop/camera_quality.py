@@ -3,6 +3,21 @@
 import cv2
 
 
+def detection_window(region, width, height):
+    """Zoom at most 2×, keeping context above the bottom-centre tracking anchors."""
+    xs, ys = zip(*region)
+    left, right = min(xs), max(xs)
+    top, bottom = min(ys), max(ys)
+    # Preserve the frame aspect ratio so YOLO's single pass has the usual input budget.
+    span = min(1.0, max(.5, 1.5 * (right - left), 1.75 * (bottom - top)))
+    w, h = max(1, round(span * width)), max(1, round(span * height))
+    x = round((left + right) * width / 2 - w / 2)
+    # Put three quarters of the vertical margin above the region.
+    y = round(top * height - .75 * (span - (bottom - top)) * height)
+    x, y = min(width - w, max(0, x)), min(height - h, max(0, y))
+    return x, y, x + w, y + h
+
+
 def frame_quality(gray, unchanged_seconds):
     return {
         "mean_brightness": round(float(gray.mean()), 2),

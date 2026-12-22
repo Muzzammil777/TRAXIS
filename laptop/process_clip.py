@@ -7,8 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
-from statistics import mean
 import sys
 import time
 from urllib.parse import urlsplit
@@ -21,13 +19,14 @@ from fast_alpr.default_detector import DefaultDetector
 from fast_alpr.default_ocr import DefaultOCR
 from ultralytics import YOLO
 
+from plate_read import Candidate, overlaps_another_vehicle, read_status
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIPS = ROOT / "data" / "clips"
 WEIGHTS = ROOT / "data" / "models" / "yolo11n.pt"
 VEHICLE_CATEGORIES = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
 VEHICLE_CLASSES = list(VEHICLE_CATEGORIES)  # COCO car, motorcycle, bus and truck.
-OCR_REVIEW_THRESHOLD = 0.80
 
 
 def load_models():
@@ -55,8 +54,9 @@ def clip_digest(video):
 def crop(image, xyxy):
     height, width = image.shape[:2]
     x1, y1, x2, y2 = xyxy
-    return image[max(0, math.floor(y1)):min(height, math.ceil(y2)),
-                 max(0, math.floor(x1)):min(width, math.ceil(x2))]
+    # A negative slice end would wrap around to the opposite side of the image.
+    return image[max(0, math.floor(y1)):max(0, min(height, math.ceil(y2))),
+                 max(0, math.floor(x1)):max(0, min(width, math.ceil(x2)))]
 
 
 def jpeg(image):
@@ -72,23 +72,6 @@ def jpeg(image):
 
 
 @dataclass
-class Candidate:
-    timestamp_ms: int
-    vehicle_confidence: float
-    plate_confidence: float | None = None
-    ocr_confidence: float | None = None
-    raw_ocr: str | None = None
-    normalized: str = ""
-    vehicle: bytes = b""
-    plate: bytes | None = None
-    vehicle_category: str | None = None
-
-    def rank(self):
-        return (bool(self.normalized), self.plate_confidence is not None,
-                self.ocr_confidence or 0, self.plate_confidence or 0, self.vehicle_confidence)
-
-
-@dataclass
 class Track:
     track_id: int
     first_frame: int
@@ -101,25 +84,30 @@ class Track:
     def sample(self, candidate, plate, vehicle, frame):
         """Optional offline evaluation hook. Never retain extra frames in the worker."""
 
-    def observe(self, frame, vehicle, candidate, detector, ocr):
+    def observe(self, frame, vehicle, candidate, detector, ocr, vehicles):
         self.frame_count += 1
         results = detector.predict(vehicle)
         plate = None
         for detection in sorted(results, key=lambda item: item.confidence, reverse=True):
             box = detection.bounding_box
+            if overlaps_another_vehicle(box, self.track_id, vehicles):
+                continue
             plate = crop(vehicle, (box.x1, box.y1, box.x2, box.y2))
             if plate.size:
                 candidate.plate_confidence = float(detection.confidence)
-                result = ocr.predict(plate)
-                if result is not None:
-                    candidate.raw_ocr = result.text
-                    candidate.normalized = re.sub(r"[^A-Z0-9]", "", result.text.upper())
-                    if isinstance(result.confidence, list):
-                        candidate.ocr_confidence = mean(result.confidence) if result.confidence else None
-                    else:
-                        candidate.ocr_confidence = float(result.confidence)
-                    if candidate.normalized and (candidate.ocr_confidence or 0) >= OCR_REVIEW_THRESHOLD:
-                        self.confident_reads.add(candidate.normalized)
+                candidate.record_ocr(ocr.predict(plate), plate.shape)
+                # Two distinct readings already establish a conflict.
+                if candidate.confident_text and len(self.confident_reads) < 2:
+                    self.confident_reads.add(candidate.normalized)
+                if candidate.needs_lookalike_check and len(self.confident_reads) == 1:
+                    # A small change in contrast can expose an unstable lookalike.
+                    # This second pass can only veto readability. Keep original text and pixels.
+                    smooth = cv2.GaussianBlur(plate, (3, 3), .7)
+                    sharper = cv2.addWeighted(plate, 2, smooth, -1, 0)
+                    check = Candidate(candidate.timestamp_ms, candidate.vehicle_confidence)
+                    check.record_ocr(ocr.predict(sharper), plate.shape)
+                    if candidate.conflicts_with(check):
+                        self.confident_reads.add(check.normalized)
                 break
         self.sample(candidate, plate, vehicle, frame)
         if self.best is None or candidate.rank() > self.best.rank():
@@ -130,11 +118,7 @@ class Track:
 
     def metadata(self, camera, digest):
         candidate = self.best
-        status = "unreadable"
-        if candidate.normalized:
-            status = "uncertain"
-            if len(candidate.normalized) >= 4 and self.confident_reads == {candidate.normalized}:
-                status = "readable"
+        status = read_status(candidate.normalized, candidate.reliable, self.confident_reads)
         return {
             "camera": camera, "clip_sha256": digest, "first_frame": self.first_frame, "track_id": self.track_id,
             "passage_start_ms": self.start_ms, "timestamp_ms": candidate.timestamp_ms,
@@ -172,9 +156,11 @@ def passages(video, models, stride):
                                          classes=VEHICLE_CLASSES, agnostic_nms=True, verbose=False)[0]
             boxes = result.boxes
             if boxes.id is not None:
-                for coords, confidence, track_id, category in zip(
-                        boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.id.int().tolist(), boxes.cls.int().tolist()
-                ):
+                ids = boxes.id.int().tolist()
+                coords_list = boxes.xyxy.tolist()
+                vehicles = dict(zip(ids, coords_list))
+                for track_id, coords, confidence, category in zip(
+                        ids, coords_list, boxes.conf.tolist(), boxes.cls.int().tolist()):
                     vehicle = crop(frame, coords)
                     if not vehicle.size:
                         continue
@@ -182,7 +168,8 @@ def passages(video, models, stride):
                         active[track_id] = Track(track_id, frame_index, timestamp_ms, frame_index)
                     track = active[track_id]
                     track.last_frame = frame_index
-                    track.observe(frame, vehicle, Candidate(timestamp_ms, confidence, vehicle_category=VEHICLE_CATEGORIES.get(category)), plate_model, ocr)
+                    candidate = Candidate(timestamp_ms, confidence, vehicle_category=VEHICLE_CATEGORIES.get(category))
+                    track.observe(frame, vehicle, candidate, plate_model, ocr, vehicles)
             expired = [key for key, track in active.items() if frame_index - track.last_frame > 30 * stride]
             for key in expired:
                 yield active.pop(key)
