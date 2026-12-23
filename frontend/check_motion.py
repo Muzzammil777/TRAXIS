@@ -176,10 +176,11 @@ def check(browser, mobile):
     expect(results.first).to_be_visible()
     rows = results.evaluate_all("""buttons => buttons.map(button => ({
         tint: getComputedStyle(button).backgroundColor,
-        lines: [button, button.parentElement].some(el =>
-            el.offsetHeight !== el.clientHeight)
+        divider: getComputedStyle(button.parentElement).borderBlockStartWidth,
+        outline: getComputedStyle(button).borderBlockStartWidth,
     }))""")
-    assert not any(row["lines"] for row in rows), rows
+    assert [row["divider"] for row in rows] == ["0px", "1px"], rows
+    assert all(row["outline"] == "0px" for row in rows), rows
     assert rows[0]["tint"] != rows[1]["tint"], rows
     data["sightings"] = []
     button("Search").click()

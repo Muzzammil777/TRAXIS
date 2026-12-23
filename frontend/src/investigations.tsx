@@ -205,7 +205,7 @@ export function HistoricalInvestigation({ caseId, closed, access, viewToken, rev
       })}>{untimed?.next_after ? 'More untimed recordings' : 'Check untimed recordings'}</button>}
       {untimed && <section aria-label="Untimed recordings"><h3>Untimed recordings</h3>
         <p>These matches have clip offsets only and fall outside the timed review queue.</p>
-        {untimed.items.length ? <ul>{untimed.items.map(item =>
+        {untimed.items.length ? <ul className="case-activity">{untimed.items.map(item =>
           <li key={item.id}>{item.camera} · {captureTime(item)} · {item.raw_ocr}</li>)}</ul> : <p>No untimed matches.</p>}
       </section>}
     </>}

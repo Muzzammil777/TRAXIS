@@ -12,6 +12,7 @@
   --glass-card-background: linear-gradient(130deg, #21374899, #142432db 85%);
   --glass-card-border: #a6cde337;
   --row-tint: #a0c6e10e;
+  --row-divider: #a6cde333;
   --row-hover: #92cae41c;
   --glass-card-filter: blur(18px) saturate(120%);
 }
@@ -285,6 +286,20 @@ li:nth-child(even) > :where(.sighting, .incident-list button, .camera-bars butto
 :where(.availability-list, .camera-links, .case-activity, .traffic-location-bars, .activity ul) > li:nth-child(even),
 :where(.watchlist-row, .investigation-candidate, .citizen-report-review):nth-child(even),
 :where(dl:not(.case-summary, .traffic-totals)) > div:nth-child(even) { background-color: var(--row-tint); }
+
+/* Separate neighboring records without outlining rows or changing their hit areas. */
+:is(
+  .list ul, .recent-camera ul, .incident-list, .camera-bars, .traffic-drill ul,
+  .availability-list, .camera-links, .case-activity, .traffic-location-bars,
+  .activity ul, .case-timeline ol, .email-notices ol, .location-results
+) > li + li,
+.hourly-volume > .volume-row + .volume-row,
+.investigation-candidate + .investigation-candidate,
+.citizen-report-review + .citizen-report-review,
+dl:not(.case-summary, .traffic-totals) > div + div {
+  border-block-start: 1px solid var(--row-divider);
+}
+
 :is(.sighting, .incident-list button, .camera-bars button, button.volume-row):hover:not(:disabled) { background-color: var(--row-hover); }
 :is(.sighting, .incident-list button, .camera-bars button)[aria-pressed=true],
 :is(.sighting, .incident-list button, .camera-bars button)[aria-pressed=true]:hover:not(:disabled) {

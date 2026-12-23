@@ -253,9 +253,9 @@ export function CameraIntelligence({ token, cameras }: {
           {area.cells.map(cell => <span key={`${cell.row}:${cell.column}`} data-status={cell.status}
             style={{ gridColumn: cell.column + 1, gridRow: cell.row + 1 }} />)}
         </div>
-        <ul>{Object.entries(STATUS).map(([status, label]) => <li key={status}>
+        <ul className="case-activity">{Object.entries(STATUS).map(([status, label]) => <li key={status}>
           {label} · {area.cells.filter(cell => cell.status === status).length} cells</li>)}</ul>
-        <ul>{area.sources.map(source => <li key={source.id}>{source.name} · {source.status} · {source.verified ? 'Field verified' : 'Estimated'}</li>)}</ul>
+        <ul className="case-activity">{area.sources.map(source => <li key={source.id}>{source.name} · {source.status} · {source.verified ? 'Field verified' : 'Estimated'}</li>)}</ul>
       </div>}
     </section>
   </>
