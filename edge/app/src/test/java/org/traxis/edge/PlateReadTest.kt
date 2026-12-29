@@ -32,5 +32,6 @@ class PlateReadTest {
         assertTrue(tiny.confidentText)
         assertFalse(tiny.reliable)
         assertTrue(PlateRead.decode("TEST01", DoubleArray(6) { .8 }, 12).reliable)
+        assertFalse(PlateRead.decode("TEST01", DoubleArray(6) { Math.nextDown(.8) }, 12).reliable)
     }
 }

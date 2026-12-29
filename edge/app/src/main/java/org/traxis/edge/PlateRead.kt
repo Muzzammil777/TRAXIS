@@ -1,7 +1,10 @@
 package org.traxis.edge
 
+import java.math.BigDecimal
+import java.math.MathContext
+
 /** Postprocessing only. The caller must supply actual decoded CCT text and probabilities. */
-internal data class PlateRead private constructor(
+internal class PlateRead private constructor(
     val raw: String,
     val normalized: String,
     val confidence: Double?,
@@ -24,7 +27,12 @@ internal data class PlateRead private constructor(
             val scores = if (slots.size < raw.length) emptyList() else
                 raw.indices.filter { raw[it] != ' ' && raw[it] != '-' }.map { slots[it] }
             val mean = scores.takeIf { it.isNotEmpty() && it.all { p -> p in 0.0..1.0 } }
-                ?.average()
+                ?.let { valid ->
+                    // Match Python statistics.mean near the review threshold.
+                    // Repeated double addition rounds six 0.8 values below 0.8.
+                    valid.sumOf { BigDecimal(it) }
+                        .divide(BigDecimal(valid.size), MathContext.DECIMAL128).toDouble()
+                }
             val confident = key.length >= 4 && mean != null && mean >= 0.80
             return PlateRead(
                 raw, key, mean, confident,
