@@ -28,11 +28,17 @@ internal class LocalGraph private constructor(
             require(tensor.type == OnnxJavaType.FLOAT && tensor.shape.contentEquals(shape))
         }
 
+        fun requireShape(expected: LongArray) {
+            require(shape.contentEquals(expected)) { "Unexpected input layout" }
+        }
+
         fun tensor(data: FloatBuffer): OnnxTensor {
             require(data.remaining() == elements)
             return OnnxTensor.createTensor(environment, data, shape)
         }
     }
+
+    fun requireInputShape(vararg dimensions: Long) = input.requireShape(dimensions)
 
     // Run on the analyzer executor. Copy output before closing the native result.
     fun run(data: FloatBuffer): FloatArray = input.tensor(data).use { tensor ->
