@@ -25,5 +25,14 @@ dependencies {
     implementation 'androidx.camera:camera-camera2:1.4.1'
     implementation 'androidx.camera:camera-lifecycle:1.4.1'
     implementation 'androidx.camera:camera-view:1.4.1'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+    testRuntimeOnly 'com.microsoft.onnxruntime:onnxruntime:1.22.0'
     testImplementation 'junit:junit:4.13.2'
+}
+
+// JVM tests load host JNI libraries. Android builds use the AAR only.
+configurations.configureEach {
+    if (name.endsWith('UnitTestRuntimeClasspath')) {
+        exclude group: 'com.microsoft.onnxruntime', module: 'onnxruntime-android'
+    }
 }
