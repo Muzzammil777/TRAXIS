@@ -42,7 +42,7 @@ Source baseline 85d425b. No production requests were made.
 * PlateReadTest mirrors synthetic confidence cases from scripts/check_ocr_scoring.py. Run `python scripts/check_ocr_scoring.py` from the repository root for the laptop reference. This checks review rules only.
 * LocalGraphTest runs a test-only ONNX ReduceMean graph on the host JVM using ONNX Runtime 1.22.0. The Android module uses the corresponding Android runtime. LocalGraph accepts only hash-pinned, fixed-shape, single-input and single-output float graphs up to 32 MiB. Supply the digest and shape contract from reviewed application code. Load once on the worker and close after the last inference. Do not load arbitrary files or accept runtime configuration for asset integrity. A model with different types, dynamic dimensions or multiple outputs requires a verified adapter. No graph is loaded by the launcher.
 
-Checkpoint verification used JDK 17.0.13, Gradle 8.9, platform 35 and Build Tools 34.0.0. The debug APK assembled and all fourteen host tests passed. The APK signature and launcher were checked with apksigner and aapt. Phone startup, Android native inference, model parity and thermal stability remain unverified.
+Checkpoint verification used JDK 17.0.13, Gradle 8.9, platform 35 and Build Tools 34.0.0. The debug APK assembled and all sixteen host tests passed. The APK signature and launcher were checked with apksigner and aapt. Phone startup, Android native inference, model parity and thermal stability remain unverified.
 
 ## Camera frame adapter
 
@@ -81,3 +81,21 @@ The launcher has no INTERNET permission. The library does not run automatically.
 4. Call deliverOne for one attempt. It posts a fixed-length multipart body with the original revision, rejects redirects and limits response parsing to 4096 bytes. A matching creation or duplicate acknowledgement removes the head. RETRY retains identical bytes for caller-managed backoff. HOLD retains the head for operator review. REVOKED erases the credential and keeps encrypted records. Local unpair also removes only the credential. Server revocation is a separate operation. A future scheduler must stop on HOLD, REVOKED or UNPAIRED.
 
 EdgeDeliveryTest uses an ephemeral loopback HTTPS certificate and a JVM AES key. It checks camera mismatch, credential persistence, encrypted queue recovery, response handling, byte-identical retries and tamper rejection. No production traffic or camera imagery is involved. The host transport test uses synthetic JPEG framing. The independent PostgreSQL intake tests decode generated JPEGs and mock private object storage. Test real Keystore behavior, pairing UI, retention and transmission on an authorized phone before enabling internet access.
+
+## Model inventory and next phone check
+
+The package versions below come from laptop/requirements.txt and the pinned Python wheels. The laptop installation, weights, OCR alphabet file and their redistribution rights have not been independently verified. No weights were downloaded for this checkpoint.
+
+| Stage | Reference | Boundary to verify before enabling |
+| --- | --- | --- |
+| Vehicle | yolo11n.pt, Ultralytics 8.3.228 (AGPL-3.0 package) | Record the authorized export hash, opset, tensor names, actual input dimensions and output layout. Default imgsz is 640. Compare the laptop's rectangular letterboxing, stride, pad values and color conversion against the selected ONNX input. |
+| Plate | fast-alpr 0.4.0 (MIT wrapper), open-image-models >=0.5.1, yolo-v9-t-384-license-plate-end2end | Verify the installed dependency, weight terms, vehicle crop resize and returned box order and units. Apply the constructor threshold 0.4. Check for embedded suppression before adding another pass. |
+| OCR | fast-plate-ocr >=1.1.0, cct-xs-v2-global-model | Verify version, rights and matched config hash. Compare configured grayscale or RGB input, dtype and slot probabilities with the reference, including trailing padding, weak characters and conflicts. |
+| Tracking | Ultralytics 8.3.228 BYTETracker and bytetrack.yaml, lap >=0.5.12 and <1 | No extra tracking weights. Review code and dependency licenses before porting. Compare high/low/new thresholds 0.25/0.10/0.25, buffer 30, match 0.8, score fusion and frame rate max(1, 3 times sample rate). Preserve IDs across reconnects within one run. |
+| Runtime | Laptop ONNX Runtime >=1.19.2, Android 1.22.0 | Record the installed laptop version. Compare CPU reference output before testing acceleration. |
+
+VehicleDecoder is an isolated Kotlin implementation for one candidate export contract. Call it only after verifying a raw float [1,84,N] output with four centre/size channels in input pixels followed by 80 class probabilities. The caller must validate the shape using LocalGraph.Port. A flattened array alone cannot distinguish a transposed tensor. Objectness, logits and end-to-end NMS exports need a different adapter. The decoder uses the highest class first, score above 0.10, COCO classes 2/3/5/7, class-agnostic IoU suppression above 0.70 and a 300-box cap. It returns model-space boxes. Undo padding and scaling, clip to the original crop and restore ROI offsets before tracking.
+
+1. Compare authorized synthetic reference frames at the preprocessed tensor, raw output, decoded boxes and original-frame crop stages. Include a wide frame, a rotated frame, overlapping classes, edge clipping and an empty scene. Save aggregate differences and model hashes without retaining private frames.
+2. On a physical phone in airplane mode, open TRAXIS Edge, start the rear camera on a synthetic target, rotate, background and restart. Verify camera release and advancing frame counts. The current launcher still performs luminance checks only.
+3. Once a verified model is connected, repeat for 30 minutes. Record sustained analysis rate, dropped frames, latency, memory, battery and thermal throttling. Check passage IDs and OCR review decisions against the same reference inputs before considering any upload.
