@@ -81,17 +81,27 @@ class CameraActivity : ComponentActivity() {
                 var count = 0L
                 var nextUpdate = 0L
                 val probe = FrameProcessor { frame ->
+                    val y = frame.planes[0]
+                    val crop = frame.cropRect
+                    val luma = sampledLuma(
+                        y.buffer, y.rowStride, y.pixelStride,
+                        crop.left, crop.top, crop.width(), crop.height()
+                    )
                     count++
                     val time = frame.imageInfo.timestamp
                     if (time >= nextUpdate) {
                         nextUpdate = time + 500_000_000L
-                        val info = "Local • ${frame.width}×${frame.height} • ${frame.imageInfo.rotationDegrees}° • $count frames"
+                        val info = "Local • ${frame.width}×${frame.height} • ${frame.imageInfo.rotationDegrees}° • $count frames • Y $luma"
                         status.post { if (session == generation) status.text = info }
                     }
                 }
                 frames.setAnalyzer(worker) { frame ->
                     try {
                         probe.process(frame)
+                    } catch (_: RuntimeException) {
+                        status.post {
+                            if (session == generation) stopCamera("Frame analysis failed. Retry.")
+                        }
                     } finally {
                         frame.close()
                     }
