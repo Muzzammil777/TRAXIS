@@ -119,7 +119,7 @@ def save_calibration(camera_id: Identifier, body: Calibration, request: Request)
         if camera.revision != body.expected_camera_revision:
             raise HTTPException(409, "Camera settings changed. Reload the calibration before saving.")
         camera.revision += 1
-        revision, mode = camera.revision, camera.mode
+        revision, mode, source_type = camera.revision, camera.mode, camera.source_type
         session.execute(text("""
             INSERT INTO traxis.camera_calibrations(camera_id,revision,actor,configuration)
             VALUES(:id,:revision,:actor,CAST(:configuration AS jsonb))
@@ -127,7 +127,7 @@ def save_calibration(camera_id: Identifier, body: Calibration, request: Request)
                "configuration": body.model_dump_json(exclude={"expected_camera_revision"})})
     with state.preview_lock:
         current = state.camera_revisions.get(camera_id)
-        if not current or current[0] < revision:
+        if source_type != "phone" and (not current or current[0] < revision):
             state.camera_revisions[camera_id] = (revision, mode)
             state.previews.pop(camera_id, None)
     return private_json({"camera_revision": revision})

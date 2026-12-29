@@ -21,7 +21,7 @@ type Camera = {
   name: string
   location_id: number
   location: string
-  source_type: 'replay' | 'mjpeg'
+  source_type: 'replay' | 'mjpeg' | 'phone'
   sample_hz: number
   revision: number
   mode: CameraMode
@@ -173,12 +173,13 @@ function CameraTile({ camera, token, focus, focused = false, statusUnavailable =
     <div className="panel-heading">
       <div><h2 title={camera.name}>{camera.name}</h2><small title={camera.location}>{camera.location} · Camera #{camera.id}</small></div>
       <div className="feed-labels">
-        <span className="replay">{camera.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</span>
+        <span className="replay">{camera.source_type === 'phone' ? 'PHONE' : camera.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</span>
         {states[status] && <span className={`feed-status ${status}`}>{states[status]}</span>}
       </div>
     </div>
     <div className="camera-stage">
-      <Preview camera={camera} token={token} key={`${camera.revision}:${camera.run_id ?? ''}`} />
+      {camera.source_type === 'phone' ? <p>Phone source. Preview disabled.</p>
+        : <Preview camera={camera} token={token} key={`${camera.revision}:${camera.run_id ?? ''}`} />}
       {focus && <button type="button" className="camera-focus" aria-label={focused ? 'Back to camera grid' : `Focus ${camera.name}`}
         onClick={focus}>{focused ? 'Back to grid' : 'Focus'}</button>}
     </div>
@@ -244,7 +245,7 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
     return () => controller.abort()
   }, [token, cameras.length])
   const visible = cameras.filter(camera =>
-    (!location || String(camera.location_id) === location) && (!source || camera.source_type === source))
+    (!location || String(camera.location_id) === location) && (!source || (source === 'live' ? camera.source_type !== 'replay' : camera.source_type === source)))
   const focused = visible.find(camera => camera.id === focusedId)
   const shown = focused ? [focused] : visible
   const running = shown.filter(camera => camera.status === 'running').length
@@ -293,7 +294,8 @@ export function Operations({ token, cameras, open, incidents, ready, statusUnava
           setSource(event.target.value)
           setFocusedId(null)
         }}>
-          <option value="">Live and replay</option><option value="mjpeg">Live only</option>
+          <option value="">Live and replay</option><option value="live">Live only</option>
+          <option value="mjpeg">MJPEG only</option><option value="phone">Phone only</option>
           <option value="replay">Replay only</option>
         </select></label>
         <label>Camera view <select ref={cameraView} value={focused?.id ?? ''} onChange={event =>
@@ -530,7 +532,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
                     min=".2" max="5" step=".1" required /></label>
                   <button disabled={busy}>Save rate</button>
                 </form>
-                <CameraCalibration id={config.id} admin={admin} view={token} onSaved={() => setAttempt(n => n + 1)} />
+                {config.source_type !== 'phone' && <CameraCalibration id={config.id} admin={admin} view={token} onSaved={() => setAttempt(n => n + 1)} />}
                 {config.source_type === 'replay' && <form className="camera-actions" onSubmit={event => {
                   event.preventDefault()
                   const value = new FormData(event.currentTarget).get('recording')
@@ -542,6 +544,7 @@ export function Settings({ token, cameras, statusUnavailable, showOperations, ad
                   <button disabled={busy}>Save recording time</button>
                 </form>}
                 <div className="camera-actions">{([['test', 'Test frame'], ['running', 'Start'], ['stopped', 'Stop']] as const).map(([mode, label]) =>
+                  config.source_type === 'phone' && mode === 'test' ? null :
                   <button key={mode} disabled={busy} onClick={() => void save(`cameras/${config.id}/mode`, { mode })}>{label}</button>)}
                   <button className="camera-delete" disabled={busy} onClick={() => setDeleteId(config.id)}>Delete camera</button>
                 </div>

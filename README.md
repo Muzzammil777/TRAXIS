@@ -2,6 +2,8 @@
 
 TRAXIS is a vehicle-sighting and missing-vehicle case dashboard. A Windows laptop reads camera feeds and recordings, detects vehicles, and runs license plate OCR. FastAPI stores sightings in Supabase PostgreSQL and saves evidence images in a private Supabase Storage bucket.
 
+The [TRAXIS Edge Android probe and local phone intake checks](edge/README.md) are isolated from the laptop workflow. Phone intake is disabled by default.
+
 ## Features
 
 - **Operations** · Monitor live HTTP/MJPEG cameras and local replays, inspect evidence, and review watchlist alerts.

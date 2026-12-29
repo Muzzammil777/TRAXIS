@@ -65,7 +65,7 @@ def traffic(request: Request, start: AwareDatetime, end: AwareDatetime, mode: Mo
               for row in camera_health(state)]
     counted = {row["id"] for row in cameras}
     for row in health:
-        source = "live" if row["source_type"] == "mjpeg" else "replay"
+        source = "live" if row["source_type"] in {"mjpeg", "phone"} else "replay"
         if row["id"] not in counted and mode in {source, "all"}:
             cameras.append(dict.fromkeys(counts, 0) | {"id": row["id"], "name": row["name"]})
     return private_json({"totals": totals, "cameras": sorted(cameras, key=lambda row: (row["name"], row["id"] or 0)),

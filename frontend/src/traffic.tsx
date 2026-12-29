@@ -300,7 +300,7 @@ export function Traffic({ token, open }: { token: string; open: (id: number) => 
         <h2>Camera availability</h2>
         <p>Feed status at refresh. Open Traffic patterns and coverage for recorded availability. A zero count means no stored passages.</p>
         {report.camera_health.length ? <ul className="availability-list">{report.camera_health.map(row =>
-          <li key={row.id}><strong>{row.name}</strong> <small>{row.source_type === 'mjpeg' ? 'LIVE' : 'REPLAY'}</small>
+          <li key={row.id}><strong>{row.name}</strong> <small>{row.source_type === 'replay' ? 'REPLAY' : 'LIVE'}</small>
             <span>{healthLabels[row.status] ?? 'Unavailable'}{row.needs_recording_time && ' · Set recording time'}</span>
             <span>{row.frame_at ? `Last frame ${new Date(row.frame_at).toLocaleString()}` : 'No frame received'}</span>
           </li>)}</ul> : <p>No cameras configured.</p>}

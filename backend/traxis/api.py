@@ -1,7 +1,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from threading import Event, Lock
@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from PIL import Image
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from .config import ConfigError, db_engine, check_connection, setting
+from .edge import Phone, authorize_phone, check_phone
 from .auth import can_view, can_ingest, complete_audit
 from .appearance import enabled as appearance_enabled, maintain_appearance, router as appearance_router
 from .staff import router as staff_router
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
         if len(set(tokens.values())) != len(tokens):
             raise ConfigError("TRAXIS access tokens must be distinct.")
         app.state.tokens = tokens
+        app.state.edge_enabled = os.getenv("TRAXIS_EDGE_ENABLED") == "1"
         app.state.reviewer = setting("TRAXIS_REVIEWER_NAME") if "review" in tokens else None
         try:
             app.state.case_staff = setting("TRAXIS_CASE_STAFF_NAME")
@@ -206,6 +208,18 @@ class Passage(BaseModel):
         return self
 
 
+class PhonePassage(Passage, extra="forbid", strict=True):
+    camera_id: int = Field(gt=0, le=2**63 - 1)
+    captured_at: AwareDatetime
+
+    @field_validator("captured_at", mode="before")
+    @classmethod
+    def require_capture_string(cls, value):
+        if not isinstance(value, str) or "T" not in value:
+            raise ValueError("Use a timestamp with a UTC offset.")
+        return datetime.fromisoformat(value)
+
+
 async def read_image(upload, *, required=False):
     if upload is None and not required:
         return None
@@ -224,7 +238,7 @@ async def read_image(upload, *, required=False):
     return content
 
 
-def save_passage(state, passage, vehicle, plate):
+def save_passage(state, passage, vehicle, plate, phone: Phone | None = None):
     data = passage.model_dump(exclude={"first_frame", "track_id"})
     key_plate = plate_key(passage.raw_ocr) if passage.read_status != "unreadable" else None
     data.update(plate_key=key_plate, normalized_plate=key_plate, observed_at=passage.captured_at)
@@ -233,6 +247,12 @@ def save_passage(state, passage, vehicle, plate):
     legacy = passage.camera_id is None
     identity = (passage.camera if legacy else f"camera-id:{passage.camera_id}", passage.clip_sha256,
                 str(passage.first_frame), str(passage.track_id))
+    # A free-form legacy camera name can equal "camera-id:123". Separate
+    # device keys from that namespace without changing any laptop keys.
+    if phone is not None:
+        if passage.camera_id != phone.camera_id or passage.captured_at is None:
+            raise HTTPException(403, "Camera access denied.")
+        identity = ("edge-v1", *identity)
     key = sha256("\n".join(identity).encode()).hexdigest()
     exclude = {"camera_id", "captured_at"} if legacy else {"camera"}
     if passage.vehicle_category is None:
@@ -249,12 +269,16 @@ def save_passage(state, passage, vehicle, plate):
         return {"id": row.id, "created": False}
 
     with Session(state.engine) as session:
-        existing = session.execute(lookup).one_or_none()
-        if existing is None and not legacy:
+        if phone is not None:
+            check_phone(session, phone)
+        if not legacy:
             source = session.execute(select(Camera, Location).join(Location, Camera.location_id == Location.id)
                                      .where(Camera.id == passage.camera_id)).one_or_none()
-            if source is None or (source[0].source_type == "mjpeg") != (passage.captured_at is not None):
+            expected = "phone" if phone else ("mjpeg" if passage.captured_at is not None else "replay")
+            if source is None or source[0].source_type != expected:
                 raise HTTPException(422, "Passage source does not match the registered camera.")
+        existing = session.execute(lookup).one_or_none()
+        if existing is None and not legacy:
             camera, location = source
             data.update(camera=camera.name, location_name=location.name, latitude=location.latitude,
                         longitude=location.longitude)
@@ -279,6 +303,8 @@ def save_passage(state, passage, vehicle, plate):
     ).on_conflict_do_nothing(index_elements=[Sighting.passage_key]).returning(Sighting.id)
     with Session(state.engine) as session, session.begin():
         lock_windows(session, ingest=True)
+        if phone is not None:
+            check_phone(session, phone)
         new_id = session.scalar(statement)
         if new_id is None:
             return reply(session.execute(lookup).one())
@@ -302,23 +328,49 @@ def ready(request: Request):
 
 @app.post("/api/sightings", dependencies=[Depends(can_ingest)])
 async def ingest(request: Request):
+    return await receive_passage(request)
+
+
+@app.get("/api/edge/cameras/{camera_id}")
+def phone_config(config: dict = Depends(authorize_phone)):
+    return JSONResponse(config, headers={"Cache-Control": "private, no-store"})
+
+
+@app.post("/api/edge/cameras/{camera_id}/sightings")
+async def phone_ingest(request: Request, phone: Phone = Depends(authorize_phone)):
+    return await receive_passage(request, phone)
+
+
+async def receive_passage(request: Request, phone: Phone | None = None):
     readiness = await run_in_threadpool(request.app.state.readiness.probe)
     if readiness["status"] != "ready":
         raise HTTPException(503, "Sighting intake is unavailable until the release readiness checks pass.")
     length = request.headers.get("content-length", "")
-    if length.isdecimal() and int(length) > MAX_IMAGE * 2 + 65536:
+    if phone and (len(request.headers.getlist("content-length")) != 1 or not length.isdecimal()
+                  or "transfer-encoding" in request.headers):
+        raise HTTPException(411, "A fixed request length is required.")
+    if length.isdecimal() and (len(length) > 10 or int(length) > MAX_IMAGE * 2 + 65536):
         raise HTTPException(413, "Evidence request is too large.")
     async with request.form(max_files=2, max_fields=1, max_part_size=4096) as parts:
         try:
-            passage = Passage.model_validate_json(parts.get("metadata", ""))
+            metadata = parts.get("metadata", "")
+            if not isinstance(metadata, str):
+                raise HTTPException(422, "Invalid passage metadata.")
+            passage = (PhonePassage if phone else Passage).model_validate_json(metadata)
         except ValidationError:
             raise HTTPException(422, "Invalid passage metadata.") from None
+        if phone:
+            if passage.camera_id != phone.camera_id:
+                raise HTTPException(403, "Camera access denied.")
+            if (len(parts.multi_items()) != len(parts)
+                    or set(parts) - {"metadata", "plate", "vehicle"}):
+                raise HTTPException(422, "Unexpected evidence fields.")
         vehicle = await read_image(parts.get("vehicle"), required=True)
         plate = await read_image(parts.get("plate"))
     if plate is None and any(value is not None for value in
                              (passage.raw_ocr, passage.plate_confidence, passage.ocr_confidence)):
         raise HTTPException(422, "A plate crop is required with plate model output.")
-    result = await run_in_threadpool(save_passage, request.app.state, passage, vehicle, plate)
+    result = await run_in_threadpool(save_passage, request.app.state, passage, vehicle, plate, phone)
     return JSONResponse(result, status_code=201 if result["created"] else 200)
 
 

@@ -255,14 +255,15 @@ def update_camera_details(camera_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
         camera.name, camera.location_id = body.name, location.id
         calibration = current_calibrations(session, [camera_id]).get(camera_id) if relocated else None
         calibration_changed = bool(calibration and any(calibration["configuration"].values()))
-        if calibration_changed:
+        if calibration_changed or (relocated and camera.source_type == "phone"):
             camera.revision += 1
+        if calibration_changed:
             session.execute(text("""
                 INSERT INTO traxis.camera_calibrations (camera_id,revision,actor,configuration)
                 VALUES (:camera,:revision,:actor,jsonb_build_object('coverage_verified',false))
             """), {"camera": camera_id, "revision": camera.revision, "actor": request.state.actor})
         saved = camera_data(camera, location.name)
-    if calibration_changed:
+    if calibration_changed and saved["source_type"] != "phone":
         update_preview_revision(request.app.state, camera_id, saved["revision"], saved["mode"])
     return private_json(saved)
 
@@ -276,11 +277,15 @@ def set_mode(camera_id: int, body: CameraCommand, request: Request):
         query = update(Camera).where(Camera.id == camera_id, Camera.deleted_at.is_(None))
         if "recording_started_at" in values:
             query = query.where(Camera.source_type == "replay")
-        revision = session.scalar(query.values(
-            **values, revision=Camera.revision + 1).returning(Camera.revision))
-        if revision is None:
+        if body.mode == "test":
+            query = query.where(Camera.source_type != "phone")
+        updated = session.execute(query.values(
+            **values, revision=Camera.revision + 1).returning(Camera.revision, Camera.source_type)).first()
+        if updated is None:
             raise HTTPException(404, "Camera not found.")
-    update_preview_revision(request.app.state, camera_id, revision, body.mode)
+        revision, source_type = updated
+    if source_type != "phone":
+        update_preview_revision(request.app.state, camera_id, revision, body.mode)
     return private_json({"revision": revision, "mode": body.mode})
 
 
@@ -311,7 +316,8 @@ def update_preview_revision(state, camera_id, revision, mode):
 def agent_cameras(request: Request):
     state = request.app.state
     with Session(state.engine) as session:
-        rows = [camera_data(camera, location, agent=True) for camera, location in session.execute(cameras_query())]
+        laptop = cameras_query().where(Camera.source_type.in_(("mjpeg", "replay")))
+        rows = [camera_data(camera, location, agent=True) for camera, location in session.execute(laptop)]
         profiles = current_calibrations(session, [row["id"] for row in rows])
         for row in rows:
             if row["id"] in profiles:
@@ -397,7 +403,7 @@ def camera_health(state):
     now = monotonic()
     with state.preview_lock:
         for row in rows:
-            row["worker_status"] = worker_data(state)["status"]
+            row["worker_status"] = "unsupported" if row["source_type"] == "phone" else worker_data(state)["status"]
             preview = current_preview(state, row["id"], row["revision"])
             row["status"] = "stopped" if row["mode"] == "stopped" else "waiting"
             if not preview or row["mode"] == "stopped":
