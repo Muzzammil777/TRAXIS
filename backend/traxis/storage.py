@@ -35,6 +35,11 @@ class EvidenceStore:
                 return
         raise HTTPException(503, "Evidence upload failed.")
 
+    def discard_attempt(self, paths: list[str]):
+        result = self.request("DELETE", f"object/{self.bucket}", json={"prefixes": paths})
+        if not result.is_success:
+            raise HTTPException(503, "Evidence cleanup failed.")
+
     def download(self, path: str) -> bytes:
         result = self.request("GET", f"object/authenticated/{self.bucket}/{path}")
         if not result.is_success:

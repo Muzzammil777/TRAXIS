@@ -25,7 +25,7 @@ internal class OfflineQueue(private val dir: File, private val budget: Long) {
     fun offer(sealedEnvelope: ByteArray): Boolean {
         require(sealedEnvelope.isNotEmpty())
         val files = entries()
-        if (sealedEnvelope.size > budget - files.sumOf { it.length() }) return false
+        if (files.size >= 128 || sealedEnvelope.size > budget - files.sumOf { it.length() }) return false
         val sequence = (files.lastOrNull()?.nameWithoutExtension?.toLong() ?: 0L) + 1
         val target = File(dir, sequence.toString().padStart(19, '0') + ".sealed")
         val temp = File(dir, "pending.part")

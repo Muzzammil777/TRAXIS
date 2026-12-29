@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -6,6 +7,7 @@ from hashlib import sha256
 from io import BytesIO
 from threading import Event, Lock
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -292,25 +294,38 @@ def save_passage(state, passage, vehicle, plate, phone: Phone | None = None):
 
     mode = "live" if passage.captured_at is not None else "replay"
     prefix = f"{mode}/{key}/{payload_hash}"
+    # Concurrent retries must never delete the winning request's files.
+    if phone is not None:
+        prefix += f"/{uuid4().hex}"
     vehicle_path = f"{prefix}/vehicle.jpg"
     plate_path = f"{prefix}/plate.jpg" if plate is not None else None
-    state.store.upload(vehicle_path, vehicle)
-    if plate_path is not None:
-        state.store.upload(plate_path, plate)
+    discard = phone is not None
+    try:
+        state.store.upload(vehicle_path, vehicle)
+        if plate_path is not None:
+            state.store.upload(plate_path, plate)
 
-    statement = insert(Sighting).values(
-        **data, passage_key=key, payload_hash=payload_hash, vehicle_path=vehicle_path, plate_path=plate_path,
-    ).on_conflict_do_nothing(index_elements=[Sighting.passage_key]).returning(Sighting.id)
-    with Session(state.engine) as session, session.begin():
-        lock_windows(session, ingest=True)
-        if phone is not None:
-            check_phone(session, phone)
-        new_id = session.scalar(statement)
-        if new_id is None:
-            return reply(session.execute(lookup).one())
-        match_sighting(session, new_id, key_plate, data["observed_at"])
-        if key_plate and data["observed_at"]:
-            populate_matches(session, sighting_id=new_id)
+        statement = insert(Sighting).values(
+            **data, passage_key=key, payload_hash=payload_hash, vehicle_path=vehicle_path, plate_path=plate_path,
+        ).on_conflict_do_nothing(index_elements=[Sighting.passage_key]).returning(Sighting.id)
+        with Session(state.engine) as session, session.begin():
+            lock_windows(session, ingest=True)
+            if phone is not None:
+                check_phone(session, phone)
+            new_id = session.scalar(statement)
+            if new_id is None:
+                return reply(session.execute(lookup).one())
+            match_sighting(session, new_id, key_plate, data["observed_at"])
+            if key_plate and data["observed_at"]:
+                populate_matches(session, sighting_id=new_id)
+            # An indeterminate COMMIT may have succeeded. Preserve its evidence.
+            discard = False
+    finally:
+        if discard:
+            try:
+                state.store.discard_attempt([p for p in (vehicle_path, plate_path) if p])
+            except HTTPException:
+                logging.warning("Uncommitted phone evidence needs reconciliation.")
     return {"id": new_id, "created": True}
 
 

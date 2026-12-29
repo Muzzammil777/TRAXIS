@@ -1,6 +1,6 @@
 # TRAXIS Edge for Android
 
-Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording, embedded credentials, installed weights or plate recognition. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. Keep it disconnected until device-keystore protection, retention, storage alerts and camera-scoped authorization exist.
+Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording, embedded credentials, installed weights or plate recognition. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. The delivery library is disconnected from the launcher until enrollment, retention and storage alerts are ready.
 
 ## Build and check
 
@@ -42,7 +42,7 @@ Source baseline 85d425b. No production requests were made.
 * PlateReadTest mirrors synthetic confidence cases from scripts/check_ocr_scoring.py. Run `python scripts/check_ocr_scoring.py` from the repository root for the laptop reference. This checks review rules only.
 * LocalGraphTest runs a test-only ONNX ReduceMean graph on the host JVM using ONNX Runtime 1.22.0. The Android module uses the corresponding Android runtime. LocalGraph accepts only hash-pinned, fixed-shape, single-input and single-output float graphs up to 32 MiB. Supply the digest and shape contract from reviewed application code. Load once on the worker and close after the last inference. Do not load arbitrary files or accept runtime configuration for asset integrity. A model with different types, dynamic dimensions or multiple outputs requires a verified adapter. No graph is loaded by the launcher.
 
-Checkpoint verification used JDK 17.0.13, Gradle 8.9, platform 35 and Build Tools 34.0.0. The debug APK assembled and all eleven host tests passed. The APK signature and launcher were checked with apksigner and aapt. Phone startup, Android native inference, model parity and thermal stability remain unverified.
+Checkpoint verification used JDK 17.0.13, Gradle 8.9, platform 35 and Build Tools 34.0.0. The debug APK assembled and all fourteen host tests passed. The APK signature and launcher were checked with apksigner and aapt. Phone startup, Android native inference, model parity and thermal stability remain unverified.
 
 ## Camera frame adapter
 
@@ -53,10 +53,10 @@ RgbInput connects a borrowed CameraX YUV_420_888 frame to LocalGraph on a single
 The Android launcher stays offline. This branch tests an opt-in FastAPI contract independently of the app. The normal Alembic release chain and dashboard registration still support replay and MJPEG only. The synthetic test applies `backend/proposals/edge_phone.sql` inside a disposable PostgreSQL cluster. This is a local proposal, outside release migrations. Do not apply it to hosted databases.
 
 * The server returns 404 unless TRAXIS_EDGE_ENABLED is exactly 1. The test sets this state in memory. A phone row has source_type phone, source_ref on-device, no recording start time and mode running or stopped. It does not appear in the laptop worker list.
-* One credential per camera. The fixture creates a random 32-byte value encoded as 64 lowercase hex digits with an edge_ prefix. Only the SHA-256 digest of the full bearer value is stored in traxis.edge_credentials. Replacing or removing the digest revokes access. No pairing UI, credential delivery or device storage exists yet.
+* One credential per camera. The fixture creates a random 32-byte value encoded as 64 lowercase hex digits with an edge_ prefix. Only the SHA-256 digest of the full bearer value is stored in traxis.edge_credentials. Replacing or removing the digest revokes access. Credential issuance and the pairing UI remain pending.
 * GET /api/edge/cameras/{camera_id} accepts the assigned bearer and returns only id, name, mode, revision and sample_hz. Stopped devices can check configuration. No worker jobs, fleet access, global heartbeat or preview uploads are granted.
 * POST /api/edge/cameras/{camera_id}/sightings requires the same bearer, a running camera, X-Camera-Revision matching the captured configuration and fixed Content-Length at most 10 MiB plus 65536 bytes. Use multipart metadata, vehicle and optional plate as described above. PhonePassage requires a matching integer camera_id and an offset-aware ISO timestamp with T, such as 2026-12-25T04:30:00Z. The server supplies the registered name and location. Persist the selected frame's UTC capture time and sensor-relative timestamp through retries. Never substitute receipt time. The API cannot verify phone clock accuracy.
-* Phone passage keys are separate from laptop keys. Acknowledge 201 or an identical retry at 200. Hold 409s for reconciliation. Never relabel old evidence with a new revision after relocation. Stop on 401 or 403. Retry transient 503 responses with backoff. Credentials and revision are checked before duplicate lookup and again under a lock before insertion. Revocation during object storage can leave private unreferenced files. Add reconciliation before rollout.
+* Phone passage keys are separate from laptop keys. Acknowledge 201 or an identical retry at 200. Hold 409s for reconciliation. Never relabel old evidence with a new revision after relocation. Stop on 401 or 403. Retry transient 503 responses with backoff. Credentials and revision are checked before duplicate lookup and again under a lock before insertion. Each phone upload attempt uses independent private object names. On revocation, upload failure or a losing concurrent retry the API requests deletion of only those attempt paths. A crash, failed deletion or uncertain commit still needs reconciliation. Preserve evidence on uncertain commit.
 * The Operations wall labels phone sources separately and suppresses preview requests. No device health or continuous recording is inferred. Other MJPEG-specific analytics remain unchanged.
 
 ## Reproduce local checks
@@ -69,4 +69,15 @@ PYTHONPATH=backend python -m unittest discover -s backend/tests -v
 python scripts/check_edge_wall.py
 ```
 
-The browser check intercepts every request and uses the built dashboard with synthetic responses. The PostgreSQL test exercises the real HTTP routes separately. Full migration history, hosted roles and storage policies, device pairing, encrypted queue delivery and physical camera behavior remain outside this checkpoint.
+The browser check intercepts every request and uses the built dashboard with synthetic responses. The PostgreSQL test exercises the real HTTP routes separately. Full migration history, hosted roles and storage policies, device enrollment, background delivery and physical camera behavior remain outside this checkpoint.
+
+## Offline delivery library
+
+The launcher has no INTERNET permission. The library does not run automatically. Use one EdgeDelivery instance on a serial background executor per camera. Its API has no shared ingest token or default service origin.
+
+1. Supply an approved HTTPS origin and camera ID to Endpoint. Never derive the origin from the bearer or an untrusted QR code. EdgeDelivery.forCamera creates an Android Keystore AES key for that exact origin and camera. Hardware backing depends on the phone.
+2. Pair with a separately issued per-camera bearer using pair. This checks the camera ID and configuration over HTTPS before saving the credential and returns the revision. It does not issue credentials or implement operator enrollment. Pairing a stopped camera does not authorize capture. Refresh mode and revision before any future capture integration.
+3. Pass the revision, metadata and selected JPEG evidence to enqueue. Validate capture permission, real model output and evidence policy upstream. The adapter checks basic framing and byte limits. The API verifies image decoding. The FIFO rejects overflow at 128 records or 32 MiB of sealed data. Both the credential and records use AES-GCM with distinct authenticated contexts under noBackupFilesDir. Never silently replace an inaccessible key.
+4. Call deliverOne for one attempt. It posts a fixed-length multipart body with the original revision, rejects redirects and limits response parsing to 4096 bytes. A matching creation or duplicate acknowledgement removes the head. RETRY retains identical bytes for caller-managed backoff. HOLD retains the head for operator review. REVOKED erases the credential and keeps encrypted records. Local unpair also removes only the credential. Server revocation is a separate operation. A future scheduler must stop on HOLD, REVOKED or UNPAIRED.
+
+EdgeDeliveryTest uses an ephemeral loopback HTTPS certificate and a JVM AES key. It checks camera mismatch, credential persistence, encrypted queue recovery, response handling, byte-identical retries and tamper rejection. No production traffic or camera imagery is involved. The host transport test uses synthetic JPEG framing. The independent PostgreSQL intake tests decode generated JPEGs and mock private object storage. Test real Keystore behavior, pairing UI, retention and transmission on an authorized phone before enabling internet access.

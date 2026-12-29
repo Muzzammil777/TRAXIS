@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, text
@@ -118,6 +119,7 @@ class PhoneIntake(unittest.TestCase):
         self.assertEqual(duplicate.json(), {"created": False, "id": created.json()["id"]})
         self.assertEqual(self.post(frame_count=2).status_code, 409)
         self.store.upload.assert_called_once()
+        self.store.discard_attempt.assert_not_called()
         with self.engine.begin() as db:
             row = db.execute(text("SELECT * FROM traxis.sightings")).one()
             self.assertEqual(row.camera, "Gate")
@@ -181,8 +183,34 @@ class PhoneIntake(unittest.TestCase):
                 db.execute(text("DELETE FROM traxis.edge_credentials"))
         self.store.upload.side_effect = revoke
         self.assertEqual(self.post().status_code, 403)
+        self.store.discard_attempt.assert_called_once_with([self.store.upload.call_args.args[0]])
         with self.engine.connect() as db:
             self.assertEqual(db.scalar(text("SELECT count(*) FROM traxis.sightings")), 0)
+
+    def test_competing_duplicate_preserves_winning_image(self):
+        def finish_other_attempt(*args):
+            self.store.upload.side_effect = None
+            self.assertEqual(self.post().status_code, 201)
+
+        self.store.upload.side_effect = finish_other_attempt
+        self.assertEqual(self.post().status_code, 200)
+        loser, winner = (call.args[0] for call in self.store.upload.call_args_list)
+        self.assertNotEqual(loser, winner)
+        self.store.discard_attempt.assert_called_once_with([loser])
+        with self.engine.connect() as db:
+            self.assertEqual(db.execute(text("SELECT vehicle_path FROM traxis.sightings")).scalar_one(), winner)
+
+    def test_failed_cleanup_preserves_rejection_and_retry_uses_fresh_path(self):
+        self.store.upload.side_effect = HTTPException(503, "Unavailable")
+        self.store.discard_attempt.side_effect = HTTPException(503, "Unavailable")
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(self.post().status_code, 503)
+        failed_path = self.store.upload.call_args.args[0]
+        self.store.discard_attempt.assert_called_once_with([failed_path])
+        self.store.upload.side_effect = None
+        self.assertEqual(self.post().status_code, 201)
+        self.assertNotEqual(failed_path, self.store.upload.call_args.args[0])
+        self.store.discard_attempt.assert_called_once()
 
     def test_laptop_preserves_mjpeg_and_replay_only(self):
         laptop = {"Authorization": "Bearer " + self.laptop}
