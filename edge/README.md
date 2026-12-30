@@ -2,6 +2,21 @@
 
 Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording or embedded credentials. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. The delivery library is disconnected from the launcher until enrollment, retention and storage alerts are ready.
 
+## Synthetic queue and delivery check • tests only
+
+The v0.5 APK and live launcher stay unchanged. No device pairing, capture or upload is enabled. From the repository root, use JDK 17, the existing Android SDK and Gradle setup, backend test packages, and local PostgreSQL binaries (initdb and pg_ctl on PATH, non-root).
+
+```sh
+(cd edge && gradle --offline :app:testDebugUnitTest)
+PYTHONPATH=backend:backend/tests python3 edge/tools/check_synthetic_delivery.py
+```
+
+1. SyntheticDeliveryTest feeds three fictional observations to PassageTracker. A conflicting read yields no selection. For consistent TEST42 reads it checks the selected frame index, capture time and boxes before using the two fixed JPEG resources for frame 6. These are a generated 160×100 rectangle scene and its 60×18 text crop. Never substitute live data.
+2. The host test uses the actual EdgeDelivery, DeviceVault and OfflineQueue with a temporary directory, disposable AES key and loopback HTTPS mock. It reconstructs the client with the same key across retries, checks byte stability through 503, 409 and inconsistent acknowledgments, removes the record on a valid duplicate acknowledgment, and checks revocation, the 128-record limit and authenticated corruption rejection. HOLD and RETRY attempts are advanced manually in the test.
+3. The Python check replays the JVM report's exact synthetic multipart body with a fresh local credential. Only the fictional body is exported, without HTTP authorization headers. The existing test harness starts a fresh Unix-socket PostgreSQL instance and creates its isolated test schema. FastAPI TestClient exercises actual phone authorization, multipart parsing and idempotent insertion. Private storage and downstream review/matching are mocks. Verify wrong camera 403, stale revision 409, create 201, duplicate 200, changed metadata 409, one row and exactly two matching JPEGs. The test stops the temporary server.
+
+This is a two-stage host check. The mock supplies the Android acknowledgments. The backend replay independently verifies their contract. Android Keystore persistence, handset process death, real network delivery and live evidence handling remain untested.
+
 ## Offline passage selection • source-only experiment
 
 The v0.5 launcher, APK, permissions and live inference path are unchanged. PassageTracker is a serial, in-memory selector tested with fictional inputs. It has no camera, image buffer, storage, credential, queue or network access. It is a conservative overlap tracker, not a ByteTrack port. Field accuracy, camera lifecycle integration, clock synchronization, JPEG capture and actual delivery of selected passages are unverified.
