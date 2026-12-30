@@ -1,7 +1,10 @@
 package org.traxis.edge
 
 import android.Manifest.permission.CAMERA
+import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import android.os.Bundle
 import android.widget.Button
 import android.widget.CheckBox
@@ -28,6 +31,16 @@ class CameraActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var action: Button
     private lateinit var selfTest: Button
+    private lateinit var verifyFile: Button
+    private val approval by lazy { runCatching { ModelApproval.bundled() }.getOrNull() }
+    private val picker = registerForActivityResult(StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri?.scheme == "content") {
+            verifyDocument(uri)
+        } else {
+            status.text = "No file checked • Offline self-test available"
+        }
+    }
     private lateinit var diagnostic: CheckBox
     private var activeProbe: CameraProbe? = null
     private val worker = Executors.newSingleThreadExecutor()
@@ -63,15 +76,59 @@ class CameraActivity : ComponentActivity() {
             text = "Run offline ONNX self-test"
             setOnClickListener { checkRuntime(live = false) }
         }
+        verifyFile = Button(this).apply {
+            text = when (approval?.name) {
+                "synthetic-check" -> "Check synthetic file"
+                "yolo11n" -> "Check local YOLO11n export"
+                else -> "File verification unavailable"
+            }
+            isEnabled = approval != null
+            setOnClickListener {
+                try {
+                    picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        type = "*/*"
+                    })
+                } catch (_: android.content.ActivityNotFoundException) {
+                    status.text = "No document picker • Offline self-test available"
+                }
+            }
+        }
         setContentView(LinearLayout(this).apply {
             fitsSystemWindows = true
             orientation = LinearLayout.VERTICAL
             addView(status)
             addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(diagnostic)
-            addView(selfTest)
+            addView(LinearLayout(this@CameraActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(selfTest, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(verifyFile, LinearLayout.LayoutParams(0, -2, 1f))
+            })
             addView(action)
         })
+    }
+
+    private fun verifyDocument(uri: Uri) {
+        val contract = approval ?: return
+        val session = ++generation
+        action.isEnabled = false
+        diagnostic.isEnabled = false
+        selfTest.isEnabled = false
+        verifyFile.isEnabled = false
+        status.text = "Checking ${contract.label} ${contract.version} • Camera off"
+        worker.execute {
+            val message = try {
+                contract.verify(checkNotNull(contentResolver.openInputStream(uri)))
+                "${contract.label} ${contract.version} • ${contract.license}\nFile and tensors verified • No detector activated"
+            } catch (_: Exception) {
+                "File check failed • Use the approved file or run the synthetic self-test"
+            } catch (_: LinkageError) {
+                "ONNX runtime unavailable • Local preview still available"
+            }
+            runOnUiThread { if (session == generation) stopCamera(message) }
+        }
     }
 
     private fun checkRuntime(live: Boolean) {
@@ -81,6 +138,7 @@ class CameraActivity : ComponentActivity() {
         action.isEnabled = false
         diagnostic.isEnabled = false
         selfTest.isEnabled = false
+        verifyFile.isEnabled = false
         status.text = "Checking synthetic black and white frames locally…"
         worker.execute {
             val passed = try {
@@ -112,6 +170,7 @@ class CameraActivity : ComponentActivity() {
         action.isEnabled = true
         diagnostic.isEnabled = false
         selfTest.isEnabled = false
+        verifyFile.isEnabled = false
         action.text = "Stop camera"
         status.text = "Opening rear camera…"
         val future = ProcessCameraProvider.getInstance(this)
@@ -173,6 +232,7 @@ class CameraActivity : ComponentActivity() {
         activeProbe?.let { test -> worker.execute { test.close() } }
         activeProbe = null
         selfTest.isEnabled = true
+        verifyFile.isEnabled = approval != null
         diagnostic.isEnabled = true
         action.isEnabled = true
         status.text = message

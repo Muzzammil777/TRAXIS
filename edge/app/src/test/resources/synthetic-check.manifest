@@ -1,0 +1,9 @@
+schema=traxis-edge-1
+model=synthetic-check
+version=1.0.0
+license=LicenseRef-LocalFixture
+usage=offline-verification
+input=images:float32:1x3x640x640
+output=output0:float32:1x84x8400
+bytes=202
+sha256=682c8e90edefc9dceec86ed4e5beefcf2afa356a418e0313e3352e787644c0af

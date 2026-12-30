@@ -55,9 +55,16 @@ internal class LocalGraph private constructor(
         private const val MAX_BYTES = 32 * 1024 * 1024
         private val environment by lazy { OrtEnvironment.getEnvironment() }
 
-        /** Only open bundled assets. Never accept remote or user-supplied model specifications. */
-        fun open(source: InputStream, sha256: String, input: Port, output: Port): LocalGraph {
+        /** Only load bytes pinned by trusted application code or a reviewed build manifest. */
+        fun open(source: InputStream, sha256: String, input: Port, output: Port, exactBytes: Int? = null): LocalGraph {
             val bytes = source.use { stream ->
+                if (exactBytes != null) {
+                    require(exactBytes in 1..MAX_BYTES)
+                    val data = ByteArray(exactBytes)
+                    java.io.DataInputStream(stream).readFully(data)
+                    require(stream.read() == -1) { "Unexpected trailing data" }
+                    return@use data
+                }
                 val sink = java.io.ByteArrayOutputStream()
                 val chunk = ByteArray(8192)
                 while (true) {

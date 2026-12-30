@@ -3,13 +3,31 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.0.21'
 }
 
+// Trust comes from a reviewed build input, never from the document picker.
+def manifestPath = providers.gradleProperty('edgeApproval').orNull
+def manifestHash = providers.gradleProperty('edgeApprovalSha256').orNull
+if ((manifestPath == null) != (manifestHash == null)) {
+    throw new GradleException('Supply both edgeApproval and edgeApprovalSha256')
+}
+def approvalFile = manifestPath == null ? file('src/test/resources/synthetic-check.manifest') : file(manifestPath)
+def approvalPin = manifestHash ?: '823438d3291fc71eaf680c1c1fd38f5eea2021f83202f46463486e746c7aebfe'
+if (!approvalFile.isFile() || approvalFile.length() > 1024) {
+    throw new GradleException('Expected a local approval manifest of at most 1024 bytes')
+}
+def approvalBytes = approvalFile.bytes
+if (java.security.MessageDigest.getInstance('SHA-256').digest(approvalBytes).encodeHex().toString() != approvalPin) {
+    throw new GradleException('Approval manifest digest mismatch')
+}
+
 android {
+    buildFeatures { buildConfig true }
     namespace 'org.traxis.edge'
     compileSdk 35
     defaultConfig {
         applicationId 'org.traxis.edge'
         minSdk 26
         targetSdk 35
+        buildConfigField 'String', 'MODEL_APPROVAL', '"' + approvalBytes.encodeBase64().toString() + '"'
         versionCode 1
         versionName '0.1'
     }
