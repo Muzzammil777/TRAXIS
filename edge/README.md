@@ -2,6 +2,24 @@
 
 Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording or embedded credentials. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. The delivery library is disconnected from the launcher until enrollment, retention and storage alerts are ready.
 
+## Offline passage selection • source-only experiment
+
+The v0.5 launcher, APK, permissions and live inference path are unchanged. PassageTracker is a serial, in-memory selector tested with fictional inputs. It has no camera, image buffer, storage, credential, queue or network access. It is a conservative overlap tracker, not a ByteTrack port. Field accuracy, camera lifecycle integration, clock synchronization, JPEG capture and actual delivery of selected passages are unverified.
+
+* Use a separate instance per camera run with fixed upright dimensions and orientation. Supply strictly increasing frame index, elapsed milliseconds and UTC capture instant. Feed empty observations when there is no detection. Invalid geometry or out-of-order frames fail before mutation. Close on stop, camera change, clock reset or rotation to discard unfinished state. Timeouts advance only on incoming observations.
+* Accept at most 100 boxes per observation and retain at most 16 tracks. Match same-class boxes with IoU above 0.35. Competing matches or class changes retire the affected tracks. Only the first vehicle can supply a plate, consistent with NanoDet. Require a unique fully contained plate above 0.50, at least 32×12 upright pixels, and two distinct observations agreeing on 4–24 uppercase letters or digits with OCR score at least 0.80. Conflicting qualifying text retires the track. These are experimental selection criteria.
+* A gap of 2 seconds expires a track. At 8 seconds of sustained observation, decide once and suppress the remaining continuous dwell. Rank eligible frames by the lowest of the three scores, then larger plate area, then earlier frame. Emit only an **uncertain** review candidate. Suppress identical text for 30 seconds per run. At 64 unexpired keys, drop new selections instead of evicting a protected key. This can suppress legitimate quick returns. Fragmentation, occlusion and differing OCR strings can still produce duplicates.
+* Selection contains frame references, upright boxes, the read and fixed JSON metadata. A run digest, first frame and track ID identify the passage. Both timestamp fields and all confidence values belong to the selected frame. There are no images to enqueue. Any future authorized transport must bind the full scene and plate JPEG from that same frame, reuse the exact payload on retries and handle backpressure separately.
+
+From the repository root, with the Android build prerequisites and Python backend test dependencies installed, run
+
+```sh
+(cd edge && gradle --offline :app:testDebugUnitTest)
+PYTHONPATH=backend python3 edge/tools/check_passage_contract.py
+```
+
+The second command consumes only the synthetic TEST42 selection from the JVM test report. It creates two fictional JPEGs in memory, exercises the phone multipart parser via FastAPI TestClient and checks missing crop, cross-camera metadata and missing UTC offset rejections. Authorization, readiness and saving are mocked. No application lifespan or live database is used. The existing delivery retry tests use a separate loopback HTTPS mock.
+
 ## Full-frame vehicle test • v0.5
 
 This version supersedes the centre-crop and tight-only descriptions in the earlier checkpoints below. Only the brightness diagnostic still samples a fixed centre patch.
