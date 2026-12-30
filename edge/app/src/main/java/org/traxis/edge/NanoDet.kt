@@ -11,7 +11,9 @@ import kotlin.math.exp
 import org.traxis.edge.VehicleDecoder.Box
 
 /** OpenCV Zoo November 2022 export. One session per opt-in camera run, analyzer thread only. */
-internal class NanoDet(private val source: () -> InputStream) : Closeable {
+internal class NanoDet(private val plates: PlateDetector? = null, private val source: () -> InputStream) : Closeable {
+    var lastPlate: Box? = null
+        private set
     private var active: OrtSession? = null
     private val rgb = RgbInput(416, 416)
     private val input = LocalGraph.Port("input.1", 1, 3, 416, 416)
@@ -45,6 +47,7 @@ internal class NanoDet(private val source: () -> InputStream) : Closeable {
                     LocalGraph.Port(name, 1, n*n, channels).checkPort(mapOf(name to outputs.getValue(name)))
                 }
             }
+            plates?.start()
             active = session
         } finally {
             if (active == null) session.close()
@@ -71,6 +74,27 @@ internal class NanoDet(private val source: () -> InputStream) : Closeable {
         return "NanoDet passed • synthetic image • camera off\ntruck ${box.confidence} • $ms ms"
     }
 
+    fun checkPlateFixture(source: InputStream): String {
+        val area = 416*416
+        val data = ByteArray(area*3/2)
+        source.use { stream ->
+            DataInputStream(java.util.zip.GZIPInputStream(stream)).use {
+                it.readFully(data)
+                require(it.read() == -1)
+            }
+        }
+        fun plane(offset: Int, stride: Int) = Plane(java.nio.ByteBuffer.wrap(data, offset, data.size-offset), stride, 1)
+        val start = System.nanoTime()
+        val vehicle = analyze(plane(0,416), plane(area,208), plane(area+area/4,208), 0,0,416,416,0).first()
+        val plate = checkNotNull(lastPlate)
+        val ms = (System.nanoTime()-start)/1_000_000
+        check(vehicle.category == 7 && kotlin.math.abs(vehicle.confidence-.463902f)<.005f)
+        check(kotlin.math.abs(plate.confidence-.736070f)<.01f)
+        check(kotlin.math.abs(plate.left-198.87f)<1 && kotlin.math.abs(plate.right-221.65f)<1 &&
+            kotlin.math.abs(plate.top-247.76f)<1 && kotlin.math.abs(plate.bottom-254.82f)<1)
+        return "Vehicle + plate passed • synthetic • camera off\ntruck ${vehicle.confidence} • plate ${plate.confidence} • $ms ms"
+    }
+
     fun sample(frame: ImageProxy): String {
         val start = System.nanoTime()
         require(frame.format == ImageFormat.YUV_420_888)
@@ -82,10 +106,19 @@ internal class NanoDet(private val source: () -> InputStream) : Closeable {
             "${labels.getValue(it.category)} ${(it.confidence*100).toInt()}% • xyxy " +
                 "${it.left.toInt()},${it.top.toInt()},${it.right.toInt()},${it.bottom.toInt()}"
         } ?: "No vehicle above 35%"
-        return "NanoDet • centre 416×416 • $ms ms • ${boxes.size} vehicles\n$best"
+        val detail = when {
+            plates == null -> ""
+            boxes.isEmpty() -> "\nPlate check skipped"
+            else -> lastPlate?.let {
+                "\nPlate candidate ${(100*it.confidence).toInt()}% • xyxy " +
+                    "${it.left.toInt()},${it.top.toInt()},${it.right.toInt()},${it.bottom.toInt()}"
+            } ?: "\nNo plate candidate • top vehicle only"
+        }
+        return "NanoDet • centre 416×416 • $ms ms • ${boxes.size} vehicles\n$best$detail"
     }
 
     fun analyze(y: Plane, u: Plane, v: Plane, left: Int, top: Int, w: Int, h: Int, rotation: Int): List<Box> {
+        lastPlate = null
         require(w >= 416 && h >= 416)
         val data = rgb.pack(y, u, v, left + (w-416)/2, top + (h-416)/2, 416, 416, rotation)
         val area = 416*416
@@ -138,10 +171,12 @@ internal class NanoDet(private val source: () -> InputStream) : Closeable {
             if (kept.none { it.overlaps(box, .6f) }) kept.add(box)
             if (kept.size == 100) break
         }
+        if (kept.isNotEmpty()) lastPlate = plates?.detect(kept.first(), data, mean, std)
         return kept
     }
 
     override fun close() {
+        plates?.close()
         active?.close()
         active = null
     }

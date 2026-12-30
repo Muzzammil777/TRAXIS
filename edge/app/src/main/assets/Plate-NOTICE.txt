@@ -1,0 +1,6 @@
+Intel Open Model Zoo vehicle-license-plate-detection-barrier-0106
+Copyright (c) 2023-2024 Intel Corporation. Apache License 2.0 (Plate-LICENSE.txt).
+https://github.com/openvinotoolkit/open_model_zoo/tree/1b8ed573991e915937610b99dcc6cdfa4f68de6a/models/intel/vehicle-license-plate-detection-barrier-0106
+Modified by TRAXIS for Android. Converted FP32 IR to ONNX opset 19 with
+openvino2onnx 1.0.4. Replaced DetectionOutput with offset, score and prior
+outputs for local highest-scoring plate decoding. No retraining.
