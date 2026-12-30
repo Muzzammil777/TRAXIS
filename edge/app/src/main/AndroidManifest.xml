@@ -3,6 +3,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="true" />
     <application android:label="TRAXIS Edge" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".PairingActivity" android:exported="false" />
         <activity android:name=".CameraActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

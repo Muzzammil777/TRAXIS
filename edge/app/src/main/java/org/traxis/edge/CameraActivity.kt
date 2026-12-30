@@ -133,6 +133,10 @@ class CameraActivity : ComponentActivity() {
                 addView(selfTest, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(verifyFile, LinearLayout.LayoutParams(0, -2, 1f))
             })
+            addView(Button(this@CameraActivity).apply {
+                text = "Offline pairing settings • test only"
+                setOnClickListener { startActivity(Intent(this@CameraActivity, PairingActivity::class.java)) }
+            })
         }
         controls = android.widget.ScrollView(this).apply { addView(options) }
         viewfinder.visibility = android.view.View.GONE

@@ -48,6 +48,14 @@ class SyntheticDelivery(test_edge_intake.PhoneIntake):
                 headers={**headers, "X-Camera-Revision": revision},
             )
 
+        auth = {"Authorization": self.headers["Authorization"]}
+        config = self.client.get(self.path, headers=auth)
+        self.assertEqual(config.status_code, 200)
+        self.assertEqual(
+            {key: config.json()[key] for key in ("id", "revision", "mode")},
+            {"id": 1, "revision": 0, "mode": "running"},
+        )
+        self.assertEqual(self.client.get("/api/edge/cameras/2", headers=auth).status_code, 403)
         self.assertEqual(send(path="/api/edge/cameras/2").status_code, 403)
         self.assertEqual(send(revision="1").status_code, 409)
         self.store.upload.assert_not_called()
@@ -65,7 +73,7 @@ class SyntheticDelivery(test_edge_intake.PhoneIntake):
             ["vehicle", "plate"],
             [(160, 100), (60, 18)],
         ):
-            fixture = Path(f"edge/app/src/test/resources/synthetic-6-{part}.jpg")
+            fixture = Path(f"edge/app/src/main/assets/synthetic-6-{part}.jpg")
             self.assertEqual(call.args[1], fixture.read_bytes())
             with Image.open(BytesIO(call.args[1])) as image:
                 self.assertEqual(image.size, size)
@@ -81,6 +89,12 @@ class SyntheticDelivery(test_edge_intake.PhoneIntake):
                 record.captured_at,
                 datetime(2026, 12, 1, 10, 0, 0, 500000, tzinfo=timezone.utc),
             )
+
+        with self.engine.begin() as db:
+            db.execute(text("DELETE FROM traxis.edge_credentials WHERE camera_id=1"))
+        self.assertEqual(self.client.get(self.path, headers=auth).status_code, 403)
+        self.assertEqual(send().status_code, 403)
+        self.assertEqual(self.store.upload.call_count, 2)
 
 
 if __name__ == "__main__":

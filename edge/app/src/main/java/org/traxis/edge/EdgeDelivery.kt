@@ -15,6 +15,7 @@ import javax.net.ssl.HttpsURLConnection
 internal class EdgeDelivery(
     private val endpoint: Endpoint,
     private val vault: DeviceVault,
+    private val simulation: ((String, ByteArray?) -> Pair<Int, JSONObject?>)? = null,
     private val connect: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection }
 ) {
     class Endpoint(origin: String, val cameraId: Long) {
@@ -48,16 +49,41 @@ internal class EdgeDelivery(
         else -> null
     }
 
+    data class Config(val revision: Long, val running: Boolean)
+    fun pending() = queue.size()
+    fun paired() = vault.token() != null
+
+    private fun config(json: JSONObject?): Config? {
+        if (json == null || json.integer("id") != endpoint.cameraId) return null
+        val revision = json.integer("revision") ?: return null
+        val mode = json.opt("mode")
+        if (revision < 0 || (mode != "running" && mode != "stopped")) return null
+        return Config(revision, mode == "running")
+    }
+
+    @Synchronized
+    fun refresh(): Pair<Result?, Config?> {
+        val token = vault.token() ?: return Result.UNPAIRED to null
+        val (code, reply) = try { request(token) } catch (_: IOException) { return Result.RETRY to null }
+        if (code == 401 || code == 403) {
+            vault.forget()
+            return Result.REVOKED to null
+        }
+        if (code in listOf(408,429) || code in 500..599) return Result.RETRY to null
+        val current = config(reply)
+        if (code != 200 || current == null || !current.running) return Result.HOLD to null
+        return null to current
+    }
+
     // The origin comes from trusted app configuration, never a credential or a redirect.
     @Synchronized
     fun pair(token: String): Long {
         require(format.matches(token))
-        val (status, config) = request(token)
-        require(status == 200 && config != null && config.integer("id") == endpoint.cameraId)
-        val revision = requireNotNull(config.integer("revision"))
-        require(revision >= 0 && config.getString("mode") in setOf("running", "stopped"))
+        val (status, reply) = request(token)
+        require(status == 200)
+        val current = requireNotNull(config(reply))
         vault.save(token)
-        return revision
+        return current.revision
     }
 
     @Synchronized
@@ -98,11 +124,15 @@ internal class EdgeDelivery(
     }
 
     @Synchronized
-    fun deliverOne(): Result {
+    fun deliverOne(expectedRevision: Long? = null): Result {
         val token = vault.token() ?: return Result.UNPAIRED
         var outcome = Result.EMPTY
         queue.deliverNext { sealed ->
             val body = vault.open("passage", sealed)
+            if (expectedRevision != null && ByteBuffer.wrap(body).long != expectedRevision) {
+                outcome = Result.HOLD
+                return@deliverNext false
+            }
             outcome = try {
                 val (code, reply) = request(token, body)
                 when {
@@ -124,6 +154,7 @@ internal class EdgeDelivery(
     }
 
     private fun request(token: String, body: ByteArray? = null): Pair<Int, JSONObject?> {
+        simulation?.let { return it(token, body) }
         val url = URL(endpoint.path + if (body == null) "" else "/sightings")
         val connection = connect(url)
         try {

@@ -7,7 +7,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 /**
  * One instance per app-private, camera-specific directory. Single consumer.
  * Payloads must already be sealed evidence envelopes, never raw camera frames.
- * No encryption or upload implementation is wired into the preview build.
+ * Only fictional fixtures enter the queue in the offline settings lab.
  */
 internal class OfflineQueue(private val dir: File, private val budget: Long) {
     init {
@@ -20,6 +20,9 @@ internal class OfflineQueue(private val dir: File, private val budget: Long) {
     private fun entries() = checkNotNull(dir.listFiles())
         .filter { it.extension == "sealed" }
         .sortedBy { it.name }
+
+    @Synchronized
+    fun size() = entries().size
 
     @Synchronized
     fun offer(sealedEnvelope: ByteArray): Boolean {

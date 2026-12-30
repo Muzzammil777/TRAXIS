@@ -1,7 +1,8 @@
 package org.traxis.edge
 
 import java.io.File
-import java.time.Instant
+import org.traxis.edge.TestPassage.selections
+import org.traxis.edge.PairingSettings.Action
 import java.util.Base64
 import java.util.UUID
 import javax.crypto.KeyGenerator
@@ -15,37 +16,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.traxis.edge.EdgeDelivery.Result
-import org.traxis.edge.VehicleDecoder.Box
 
 /** Host-only integration using the fictional TEST42 fixtures and a disposable key. */
 class SyntheticDeliveryTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun selections(conflict: Boolean): List<PassageTracker.Selection> {
-        val start = Instant.parse("2026-12-01T10:00:00Z")
-        fun frame(ms: Long) = PassageTracker.Frame(5+ms/500,ms,start.plusMillis(ms))
-        return PassageTracker(1,"Synthetic",160,100).use { tracker ->
-            for (i in 0..2) {
-                val x = 10f + 5*i
-                val car = Box(x,10f,x+120,90f,2,.96f)
-                val plate = Box(x+30,50f,x+90,68f,2,.93f)
-                val text = if (conflict && i == 2) "TEST43" else "TEST42"
-                val read = EnglishOcr.Read(text,if (i == 1) .91 else .82)
-                assertTrue(tracker.observe(frame(i*500L),listOf(car),plate,read).isEmpty())
-            }
-            tracker.observe(frame(3000),emptyList())
-        }
-    }
-
-    // Fixed fictional scene and its crop, keyed to the best frame only.
-    private fun enqueue(worker: EdgeDelivery, revision: Long, choice: PassageTracker.Selection): Boolean {
-        val e = choice.evidence
-        check(e.frame.index == 6L && e.frame.elapsedMs == 500L && e.read.text == "TEST42")
-        check(e.vehicle == Box(15f,10f,135f,90f,2,.96f))
-        check(e.plate == Box(45f,50f,105f,68f,2,.93f))
-        fun fixture(part: String) = File("src/test/resources/synthetic-${e.frame.index}-$part.jpg").readBytes()
-        return worker.enqueue(revision,choice.metadata,fixture("vehicle"),fixture("plate"))
-    }
+    private fun enqueue(worker: EdgeDelivery, revision: Long, choice: PassageTracker.Selection) =
+        TestPassage.enqueue(worker, revision, choice) { File("src/main/assets", it).readBytes() }
 
     @Test fun fullQueueRejectsSelectionWithoutEvictionAndDamagedHeadNeverSends() {
         val endpoint = EdgeDelivery.Endpoint("https://localhost",1)
@@ -82,23 +59,43 @@ class SyntheticDeliveryTest {
                 (it.openConnection() as HttpsURLConnection).apply { sslSocketFactory = trust.sslSocketFactory() }
             }
             val worker = reopen()
-            server.enqueue(MockResponse().setBody("""{"id":1,"revision":0,"mode":"running"}"""))
-            val revision = worker.pair(token)
+            fun settings() = PairingSettings(reopen()) { File("src/main/assets",it).readBytes() }
+            fun config(id: Int = 1, revision: Int = 0, mode: String = "running") {
+                server.enqueue(MockResponse().setBody("""{"id":$id,"revision":$revision,"mode":"$mode"}"""))
+            }
+            config()
+            assertTrue(settings().pair(token).paired)
             assertEquals("/api/edge/cameras/1",server.takeRequest().path)
             val conflict = selections(true)
             assertTrue(conflict.isEmpty())
             assertEquals(Result.EMPTY,worker.deliverOne())
-            val choice = selections(false).single()
-            assertTrue(enqueue(worker,revision,choice))
+            config()
+            assertEquals(1,settings().run(Action.QUEUE).pending)
+            assertEquals("GET",server.takeRequest().method)
             val pending = folder.root.resolve("pending")
             val sealed = pending.listFiles()!!.single().readBytes()
             assertFalse(sealed.decodeToString().contains("TEST42"))
             assertFalse(folder.root.resolve("credential.bin").readText().contains(token))
 
+            for (blocked in listOf({ config(id=2) }, { config(mode="stopped") }, { config(revision=1) })) {
+                blocked()
+                assertTrue(settings().run(Action.SEND).message.contains("Held"))
+                assertEquals("GET",server.takeRequest().method)
+                assertArrayEquals(sealed,pending.listFiles()!!.single().readBytes())
+            }
             var first: ByteArray? = null
             fun attempt(code: Int, reply: String, expected: Result) {
+                config()
                 server.enqueue(MockResponse().setResponseCode(code).setBody(reply))
-                assertEquals(expected,reopen().deliverOne())
+                val state = settings().run(Action.SEND)
+                val label = when (expected) {
+                    Result.RETRY -> "retry"
+                    Result.HOLD -> "Held"
+                    Result.ACKNOWLEDGED -> "acknowledged"
+                    else -> error("Unexpected outcome")
+                }
+                assertTrue(state.message.contains(label))
+                assertEquals("GET",server.takeRequest().method)
                 val request = server.takeRequest()
                 assertEquals("POST",request.method)
                 assertEquals("/api/edge/cameras/1/sightings",request.path)
@@ -119,15 +116,16 @@ class SyntheticDeliveryTest {
             attempt(200,"""{"id":1,"created":false}""",Result.ACKNOWLEDGED)
             assertTrue(pending.listFiles()!!.isEmpty())
             assertEquals(Result.EMPTY,reopen().deliverOne())
-            assertEquals(5,server.requestCount)
+            assertEquals(13,server.requestCount)
             val body = checkNotNull(first)
-            assertTrue(body.decodeToString().contains(choice.metadata))
+            assertTrue(body.decodeToString().contains("TEST42"))
             assertFalse(body.decodeToString().contains(token))
             // No request headers or credentials. Only the generated test multipart for local replay.
             println("SYNTHETIC_MULTIPART="+Base64.getEncoder().encodeToString(body))
-            assertTrue(enqueue(reopen(),revision,choice))
+            config()
+            assertEquals(1,settings().run(Action.QUEUE).pending)
             server.enqueue(MockResponse().setResponseCode(403))
-            assertEquals(Result.REVOKED,reopen().deliverOne())
+            assertFalse(settings().run(Action.SEND).paired)
             assertEquals(Result.UNPAIRED,reopen().deliverOne())
             assertEquals(1,pending.listFiles()!!.size)
         }
