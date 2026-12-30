@@ -9,6 +9,19 @@ Independent foreground camera probe. The laptop worker remains the fallback. No 
 3. To test live, use only an authorized stationary target with a fictional single-line plate. Tap **Start camera** and keep the entire vehicle centred. Check the vehicle, plate coordinates, OCR text and score separately. Try a blank scene, stop, restart, rotate and background. No frames or reads are saved or sent. The live timing includes all active stages. Deselect OCR to run the older modes.
 4. The score is the mean of greedy character scores, not an accuracy estimate. Verify every character manually. The general English recognizer has no verified Indian plate training. The Intel detector targets front-facing Chinese plates. In a Python trial of 48 synthetic vehicle scenes carrying TEST42, 31 passed the vehicle threshold and zero passed the plate threshold. No text crop reached OCR in that trial. This diagnostic varies scale and colour on one generated design. It gives no field accuracy estimate. Evaluate localization and crop resolution on authorized dummy targets before relying on live results.
 
+### Why the 48-scene check stopped before OCR
+
+Run `python edge/tools/ocr_gate_check.py` from the repository root. The diagnostic compares the current tight vehicle input with the whole upright 416×416 analysis square for the **same** 31 vehicle-positive scenes. Both use the pinned Intel weights, 300×300 nearest-centre BGR resize and strict score > 0.50. The comparison does not change the APK or invoke OCR.
+
+| SSD input | Median peak score | Maximum | Score pass with target IoU ≥ 0.50 | Inside vehicle and OCR-size eligible |
+| --- | ---: | ---: | ---: | ---: |
+| Tight vehicle | 0.000529 | 0.023589 | 0/31 | 0/31 |
+| Whole analysis square | 0.084293 | 0.992531 | 10/31 | 10/31 |
+
+All 31 rounded vehicle boxes contained the complete generated target. None failed the minimum vehicle size. The tight resize presented target widths of 33.68–51.28 pixels to SSD. Rejection occurred at the plate score check, before mapping back or applying the 32×8 OCR gate. The comparison changes scale, aspect ratio and context together, so it cannot isolate one cause. The 416 square is already sampled directly from the camera at native pixel spacing. Enlarging those same pixels cannot recover detail.
+
+Next compare both regions on held-out authorized dummy vehicles, blank vehicles and adjacent vehicles. Keep thresholds fixed, require a plate to belong to exactly one vehicle, map to original upright pixels, and verify 0/90/180/270° rotation. Measure target IoU ≥ 0.50, false positives, incorrect associations, exact fictional text matches and phone latency. Require improved localization without new false positives or cross-vehicle reads before changing live behavior. Compare any separately licensed alternative detector on the same inputs. These repeated synthetic patterns do not measure field accuracy.
+
 ### English model contract
 
 * [OpenCV Zoo English CRNN](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/text_recognition_crnn) licenses all files in the directory under Apache 2.0. The README links the English VGG BiLSTM CTC source and training reference. See OCR-LICENSE.txt and OCR-NOTICE.txt in assets. This is the October 2022 quantized English variant, unchanged. The [public copy](https://github.com/OpenCVChina/OpenCVBookSourceCode/blob/760bdb1208765c7bc3cd1ef028664b47a3562732/08-文本识别应用/text_recognition_CRNN_EN_2022oct_int8.onnx) matched the official LFS pointer for text_recognition_CRNN_EN_2022oct_int8.onnx before parsing. The app checks crnn-en.bin for exactly 16,378,030 bytes and SHA-256 94117b4c2652337b3f1aef81b2ec15a74e97973b1c58f743e86380b95b95ffa2.
