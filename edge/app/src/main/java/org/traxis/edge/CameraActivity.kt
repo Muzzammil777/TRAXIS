@@ -27,6 +27,7 @@ internal fun interface FrameProcessor {
 }
 
 class CameraActivity : ComponentActivity() {
+    private lateinit var controls: android.widget.ScrollView
     private lateinit var viewfinder: PreviewView
     private lateinit var status: TextView
     private lateinit var action: Button
@@ -58,7 +59,7 @@ class CameraActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        viewfinder = PreviewView(this)
+        viewfinder = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         status = TextView(this).apply {
             text = "Local preview only • Use an authorized scene"
             setPadding(32, 24, 32, 24)
@@ -77,7 +78,7 @@ class CameraActivity : ComponentActivity() {
             text = "Test ONNX on camera brightness (no vehicle detection)"
         }
         vehicles = CheckBox(this).apply {
-            text = "Detect vehicles locally • NanoDet • centre 416×416"
+            text = "Detect vehicles locally • NanoDet • full frame"
             setOnCheckedChangeListener { _, checked ->
                 if (checked) diagnostic.isChecked = false else plates.isChecked = false
                 selfTest.text = if (checked) "Test NanoDet offline" else "Run offline ONNX self-test"
@@ -121,11 +122,8 @@ class CameraActivity : ComponentActivity() {
                 }
             }
         }
-        setContentView(LinearLayout(this).apply {
-            fitsSystemWindows = true
+        val options = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(status)
-            addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(vehicles)
             addView(plates)
             addView(ocr)
@@ -135,6 +133,15 @@ class CameraActivity : ComponentActivity() {
                 addView(selfTest, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(verifyFile, LinearLayout.LayoutParams(0, -2, 1f))
             })
+        }
+        controls = android.widget.ScrollView(this).apply { addView(options) }
+        viewfinder.visibility = android.view.View.GONE
+        setContentView(LinearLayout(this).apply {
+            fitsSystemWindows = true
+            orientation = LinearLayout.VERTICAL
+            addView(status)
+            addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(controls, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(action)
         })
     }
@@ -222,6 +229,7 @@ class CameraActivity : ComponentActivity() {
                 model.start()
                 if (!live) result = if (plate == null) model.checkFixture(assets.open("vehicle-y.bin"))
                     else model.checkPlateFixture(assets.open("front-yuv.bin"))
+                if (!live && plate == null) result += "\n" + model.checkPortrait(assets.open("portrait-yuv.bin"))
                 if (!live && reader != null) result += "\n" + reader.checkFixture(assets.open("test42-gray.bin"))
                 true
             } catch (_: Exception) {
@@ -251,6 +259,8 @@ class CameraActivity : ComponentActivity() {
         selfTest.isEnabled = false
         verifyFile.isEnabled = false
         action.text = "Stop camera"
+        controls.visibility = android.view.View.GONE
+        viewfinder.visibility = android.view.View.VISIBLE
         status.text = "Opening rear camera…"
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
@@ -258,9 +268,11 @@ class CameraActivity : ComponentActivity() {
             try {
                 val camera = future.get()
                 provider = camera
-                val preview = Preview.Builder().build()
+                val rotation = viewfinder.display?.rotation ?: android.view.Surface.ROTATION_0
+                val preview = Preview.Builder().setTargetRotation(rotation).build()
                 preview.setSurfaceProvider(viewfinder.surfaceProvider)
                 val frames = ImageAnalysis.Builder()
+                    .setTargetRotation(rotation)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis = frames
@@ -304,6 +316,8 @@ class CameraActivity : ComponentActivity() {
     private fun stopCamera(message: String = "Stopped • Local only") {
         generation++
         running = false
+        viewfinder.visibility = android.view.View.GONE
+        controls.visibility = android.view.View.VISIBLE
         analysis?.clearAnalyzer()
         analysis = null
         provider?.unbindAll()

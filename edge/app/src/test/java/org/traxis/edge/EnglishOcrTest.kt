@@ -1,7 +1,7 @@
 package org.traxis.edge
 
 import java.io.File
-import java.nio.FloatBuffer
+import java.nio.ByteBuffer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -22,22 +22,22 @@ class EnglishOcrTest {
         }
     }
 
-    @Test fun offsetRgbCropMatchesReferenceAndSmallBoxesSkip() {
-        val data = FloatBuffer.allocate(416*416*3)
-        val mean = floatArrayOf(103.53f,116.28f,123.675f)
-        val std = floatArrayOf(57.375f,57.12f,58.395f)
+    @Test fun offsetYuvCropMatchesReferenceAndSmallBoxesSkip() {
+        val bytes = ByteArray(640*480)
         asset("test42-gray").readBytes().forEachIndexed { i,b ->
-            for (c in 0..2) data.put(c*416*416+(137+i/200)*416+51+i%200,
-                ((b.toInt() and 255)-mean[c])/std[c])
+            bytes[(137+i/200)*640+431+i%200] = (16+((b.toInt() and 255)*219+127)/255).toByte()
         }
+        val y = Plane(ByteBuffer.wrap(bytes),640,1)
+        val uv = Plane(ByteBuffer.wrap(ByteArray(320*240) { -128 }),320,1)
+        val frame = UprightFrame(y,uv,uv,0,0,640,480,0)
         reader().use {
             it.start()
-            val box = VehicleDecoder.Box(51f,137f,251f,201f,2,.9f)
-            val result = checkNotNull(it.read(box,data,mean,std))
+            val box = VehicleDecoder.Box(431f,137f,631f,201f,2,.9f)
+            val result = checkNotNull(it.read(box,frame))
             println(result)
             assertEquals("TEST42",result.text)
-            assertEquals(.96164674,result.score,.0001)
-            assertNull(it.read(box.copy(bottom=144f),data,mean,std))
+            assertEquals(.9698148,result.score,.0001)
+            assertNull(it.read(box.copy(bottom=144f),frame))
         }
     }
 

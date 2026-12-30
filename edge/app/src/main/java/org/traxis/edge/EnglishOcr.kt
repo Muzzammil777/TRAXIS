@@ -5,7 +5,6 @@ import java.io.DataInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.round
@@ -24,16 +23,15 @@ internal class EnglishOcr(private val source: () -> InputStream) : Closeable {
             LocalGraph.Port("input",1,1,32,100), LocalGraph.Port("output",24,1,37), 16378030)
     }
 
-    fun read(box: Box, data: FloatBuffer, mean: FloatArray, std: FloatArray): Read? {
-        val left = box.left.toInt().coerceIn(0,416)
-        val top = box.top.toInt().coerceIn(0,416)
-        val width = ceil(box.right).toInt().coerceIn(0,416) - left
-        val height = ceil(box.bottom).toInt().coerceIn(0,416) - top
+    fun read(box: Box, frame: UprightFrame): Read? {
+        val left = box.left.toInt().coerceIn(0,frame.width)
+        val top = box.top.toInt().coerceIn(0,frame.height)
+        val width = ceil(box.right).toInt().coerceIn(0,frame.width) - left
+        val height = ceil(box.bottom).toInt().coerceIn(0,frame.height) - top
         if (width < 32 || height < 8 || width < height) return null
         return recognize(width,height) { x,y ->
-            val i = (top+y)*416 + left+x
-            fun channel(c: Int) = round(data.get(i+c*416*416)*std[c]+mean[c]).coerceIn(0f,255f)
-            round(.299f*channel(0) + .587f*channel(1) + .114f*channel(2))
+            val pixel = frame.pixel(left+x,top+y)
+            round(.299f*(pixel shr 16) + .587f*((pixel shr 8) and 255) + .114f*(pixel and 255))
         }
     }
 

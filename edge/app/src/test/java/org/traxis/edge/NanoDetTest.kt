@@ -26,7 +26,7 @@ class NanoDetTest {
         val uv = Plane(ByteBuffer.wrap(ByteArray(320*240) { -128 }), 320, 1)
         NanoDet { model.inputStream() }.use { detector ->
             detector.start()
-            fun sample() = detector.analyze(y, uv, uv, 0, 0, 640, 480, 90)
+            fun sample() = detector.analyze(y, uv, uv, 112, 32, 416, 416, 90)
             assertTrue(sample().isEmpty())
             for (i in upright.indices) raw[(32+415-i%416)*640+112+i/416] = upright[i]
             val box = sample().single()

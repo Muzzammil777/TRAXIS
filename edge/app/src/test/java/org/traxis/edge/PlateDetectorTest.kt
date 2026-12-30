@@ -40,7 +40,7 @@ class PlateDetectorTest {
         detector().use {
             it.start()
             val area = 416*416
-            it.analyze(rotated(0,1),rotated(area,2),rotated(area+area/4,2),0,0,640,480,90)
+            it.analyze(rotated(0,1),rotated(area,2),rotated(area+area/4,2),112,32,416,416,90)
             val p = checkNotNull(it.lastPlate)
             assertEquals(.7360701f,p.confidence,.0001f)
             assertArrayEquals(floatArrayOf(198.8698f,247.755f,221.6521f,254.8192f),

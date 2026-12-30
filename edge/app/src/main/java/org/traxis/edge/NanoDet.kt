@@ -16,13 +16,15 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
     var lastPlate: Box? = null
         private set
     private var active: OrtSession? = null
-    private val rgb = RgbInput(416, 416)
+    private val rgb = FullFrameInput()
+    var peakVehicle = 0f
+        private set
+    private var peakClass = 0
+    var wider = false
+        private set
     private val input = LocalGraph.Port("input.1", 1, 3, 416, 416)
     private val labels = mapOf(2 to "car", 3 to "motorcycle", 5 to "bus", 7 to "truck")
     private val heads = listOf(Triple(8, "792", "795"), Triple(16, "814", "817"), Triple(32, "836", "839"))
-    private val mean = floatArrayOf(103.53f, 116.28f, 123.675f)
-    private val std = floatArrayOf(57.375f, 57.12f, 58.395f)
-
     fun start() {
         check(active == null)
         val bytes = ByteArray(3800954)
@@ -98,6 +100,23 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
         return "Vehicle + plate passed • synthetic • camera off\ntruck ${vehicle.confidence} • plate ${plate.confidence} • $ms ms"
     }
 
+    fun checkPortrait(source: InputStream): String {
+        val area = 640*480
+        val bytes = ByteArray(area*3/2)
+        source.use { stream ->
+            DataInputStream(java.util.zip.GZIPInputStream(stream)).use {
+                it.readFully(bytes)
+                require(it.read() == -1)
+            }
+        }
+        fun plane(offset: Int, stride: Int) = Plane(java.nio.ByteBuffer.wrap(bytes,offset,bytes.size-offset),stride,1)
+        val box = analyze(plane(0,640),plane(area,320),plane(area+area/4,320),0,0,640,480,90).first()
+        check(box.category == 7 && kotlin.math.abs(box.confidence-.523366f)<.01f)
+        check(kotlin.math.abs(box.left-94.66f)<1 && kotlin.math.abs(box.top-26.83f)<1 &&
+            kotlin.math.abs(box.right-382.01f)<1 && kotlin.math.abs(box.bottom-266.14f)<1)
+        return "Full frame passed • synthetic 90° • truck ${(100*box.confidence).toInt()}%"
+    }
+
     fun sample(frame: ImageProxy): String {
         val start = System.nanoTime()
         require(frame.format == ImageFormat.YUV_420_888)
@@ -105,15 +124,18 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
         val (y, u, v) = frame.planes.map { Plane(it.buffer, it.rowStride, it.pixelStride) }
         val boxes = analyze(y, u, v, crop.left, crop.top, crop.width(), crop.height(), frame.imageInfo.rotationDegrees)
         val ms = (System.nanoTime() - start) / 1_000_000
+        val upright = if (frame.imageInfo.rotationDegrees % 180 == 0) "${crop.width()}×${crop.height()}"
+            else "${crop.height()}×${crop.width()}"
+        val peak = java.lang.String.format(java.util.Locale.ROOT,"%.1f",peakVehicle*100)
         val best = boxes.firstOrNull()?.let {
             "${labels.getValue(it.category)} ${(it.confidence*100).toInt()}% • xyxy " +
                 "${it.left.toInt()},${it.top.toInt()},${it.right.toInt()},${it.bottom.toInt()}"
-        } ?: "No vehicle above 35%"
+        } ?: "No detection • peak ${labels[peakClass] ?: ""} $peak% • gate >35%"
         val detail = when {
             plates == null -> ""
             boxes.isEmpty() -> "\nPlate check skipped"
             else -> lastPlate?.let {
-                "\nPlate candidate ${(100*it.confidence).toInt()}% • xyxy " +
+                "\nPlate ${if (wider) "wide" else "tight"} ${(100*it.confidence).toInt()}% • xyxy " +
                     "${it.left.toInt()},${it.top.toInt()},${it.right.toInt()},${it.bottom.toInt()}"
             } ?: "\nNo plate candidate • top vehicle only"
         }
@@ -122,18 +144,18 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
             else -> reading?.let { "\nBest-effort OCR • ${it.text} • score ${(it.score*100).toInt()}%" }
                 ?: "\nOCR skipped or blank • need 32×8 px or larger"
         }
-        return "NanoDet • centre 416×416 • $ms ms • ${boxes.size} vehicles\n$best$detail$text"
+        return "NanoDet • upright $upright • $ms ms • ${boxes.size} vehicles\n$best$detail$text"
     }
 
     fun analyze(y: Plane, u: Plane, v: Plane, left: Int, top: Int, w: Int, h: Int, rotation: Int): List<Box> {
         reading = null
         lastPlate = null
-        require(w >= 416 && h >= 416)
-        val data = rgb.pack(y, u, v, left + (w-416)/2, top + (h-416)/2, 416, 416, rotation)
-        val area = 416*416
-        for (c in 0..2) for (i in c*area until (c+1)*area) {
-            data.put(i, (data.get(i)*255f - mean[c]) / std[c])
-        }
+        peakVehicle = 0f
+        peakClass = 0
+        wider = false
+        val frame = UprightFrame(y,u,v,left,top,w,h,rotation)
+        val fit = rgb.pack(frame)
+        val data = rgb.data
         val candidates = mutableListOf<Box>()
         input.tensor(data).use { tensor ->
             checkNotNull(active).run(mapOf("input.1" to tensor)).use { result ->
@@ -148,6 +170,11 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
                         for (c in 0..79) {
                             val p = probs.get()
                             require(p in 0f..1f)
+                            // Diagnostic includes vehicle scores even if a non-vehicle wins.
+                            if (p > peakVehicle && (c == 2 || c == 3 || c == 5 || c == 7)) {
+                                peakVehicle = p
+                                peakClass = c
+                            }
                             if (p > score) {
                                 score = p
                                 category = c
@@ -169,8 +196,8 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
                         }
                         val x = (i%n)*stride + (stride-1)*.5f
                         val row = (i/n)*stride + (stride-1)*.5f
-                        candidates.add(Box(maxOf(0f,x-distance(0)), maxOf(0f,row-distance(1)),
-                            minOf(416f,x+distance(2)), minOf(416f,row+distance(3)), category, score))
+                        fit.upright(Box(maxOf(0f,x-distance(0)), maxOf(0f,row-distance(1)),
+                            minOf(416f,x+distance(2)), minOf(416f,row+distance(3)), category, score))?.let { candidates.add(it) }
                     }
                 }
             }
@@ -180,8 +207,20 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
             if (kept.none { it.overlaps(box, .6f) }) kept.add(box)
             if (kept.size == 100) break
         }
-        if (kept.isNotEmpty()) lastPlate = plates?.detect(kept.first(), data, mean, std)
-        reading = lastPlate?.let { ocr?.read(it, data, mean, std) }
+        if (plates != null && kept.isNotEmpty()) {
+            val topVehicle = kept.first()
+            val tight = plates.detect(topVehicle,frame)
+            if (tight != null) {
+                lastPlate = tight.takeIf { belongsToFirst(it,kept) }
+            } else if (kept.size == 1 && topVehicle.right-topVehicle.left >= 32 &&
+                topVehicle.bottom-topVehicle.top >= 32) {
+                // One bounded retry with context, never search outside the top vehicle for OCR.
+                val full = Box(0f,0f,frame.width.toFloat(),frame.height.toFloat(),0,0f)
+                lastPlate = plates.detect(full,frame)?.takeIf { belongsToFirst(it,kept) }
+                wider = lastPlate != null
+            }
+        }
+        reading = lastPlate?.let { ocr?.read(it, frame) }
         return kept
     }
 
@@ -191,5 +230,15 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val oc
         plates?.close()
         active?.close()
         active = null
+    }
+}
+
+/** Reject partial containment and any competing vehicle touching the candidate interior. */
+internal fun belongsToFirst(plate: Box, vehicles: List<Box>): Boolean {
+    val first = vehicles.firstOrNull() ?: return false
+    if (plate.left < first.left || plate.top < first.top ||
+        plate.right > first.right || plate.bottom > first.bottom) return false
+    return vehicles.drop(1).none {
+        it.left < plate.right && plate.left < it.right && it.top < plate.bottom && plate.top < it.bottom
     }
 }

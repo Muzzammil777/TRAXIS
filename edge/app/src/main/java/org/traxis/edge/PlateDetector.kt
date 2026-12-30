@@ -6,13 +6,12 @@ import java.io.DataInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import java.security.MessageDigest
 import kotlin.math.ceil
 import kotlin.math.exp
 import org.traxis.edge.VehicleDecoder.Box
 
-/** Intel barrier-0106 SSD. Top plate only, in upright 416 crop coordinates. */
+/** Intel barrier-0106 SSD. Top plate only, in upright frame coordinates. */
 internal class PlateDetector(private val source: () -> InputStream) : Closeable {
     private val input = LocalGraph.Port("Placeholder", 1, 300, 300, 3)
     private val bgr = ByteBuffer.allocateDirect(300*300*3*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -47,22 +46,22 @@ internal class PlateDetector(private val source: () -> InputStream) : Closeable 
         }
     }
 
-    fun detect(box: Box, rgb: FloatBuffer, mean: FloatArray, std: FloatArray): Box? {
-        val left = box.left.toInt().coerceIn(0,416)
-        val top = box.top.toInt().coerceIn(0,416)
-        val width = ceil(box.right).toInt().coerceIn(0,416) - left
-        val height = ceil(box.bottom).toInt().coerceIn(0,416) - top
+    fun detect(box: Box, frame: UprightFrame): Box? {
+        val left = box.left.toInt().coerceIn(0,frame.width)
+        val top = box.top.toInt().coerceIn(0,frame.height)
+        val width = ceil(box.right).toInt().coerceIn(0,frame.width) - left
+        val height = ceil(box.bottom).toInt().coerceIn(0,frame.height) - top
         if (width < 32 || height < 32) return null
         bgr.clear()
-        // Undo NanoDet normalization after vehicle inference, without retaining camera planes.
+        // Sample original pixels, avoiding a second resize of the NanoDet input.
         for (row in 0 until 300) {
             val y = top + (2*row+1)*height/600
             for (col in 0 until 300) {
                 val x = left + (2*col+1)*width/600
-                for (c in 2 downTo 0) {
-                    val value = rgb.get(c*416*416 + y*416 + x)*std[c] + mean[c]
-                    bgr.put(kotlin.math.round(value).coerceIn(0f,255f))
-                }
+                val pixel = frame.pixel(x,y)
+                bgr.put((pixel and 255).toFloat())
+                bgr.put(((pixel shr 8) and 255).toFloat())
+                bgr.put((pixel shr 16).toFloat())
             }
         }
         bgr.flip()

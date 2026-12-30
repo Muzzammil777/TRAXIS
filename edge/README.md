@@ -2,6 +2,23 @@
 
 Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording or embedded credentials. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. The delivery library is disconnected from the launcher until enrollment, retention and storage alerts are ready.
 
+## Full-frame vehicle test • v0.5
+
+This version supersedes the centre-crop and tight-only descriptions in the earlier checkpoints below. Only the brightness diagnostic still samples a fixed centre patch.
+
+1. Install the signed debug update over v0.4. In airplane mode select **Detect vehicles locally** only. Tap **Test NanoDet offline**. Expect the original synthetic truck and **Full frame passed** for a generated off-centre truck at about 52%. No camera access is needed.
+2. Tap **Start camera**. First check a blank scene. Use a consented stationary vehicle displaying a fictional plate. Keep the whole vehicle visible in daylight. Try a central view and reframe toward the edge. Record the upright dimensions, class, peak score and milliseconds, without capturing identifiable footage. A raw 640×480 frame rotated 90° should say upright 480×640. A peak is diagnostic only. The winning class must be a vehicle and exceed 35% for a detection.
+3. Stop, rotate the phone and restart. Reselect the mode if Android recreated the activity. The camera metadata corrects sensor orientation. It cannot straighten a sideways photograph inside the scene. Try the vehicle directly before testing screen reproductions.
+4. Only after confirming vehicle detection, enable **Find plate**. Check tight or wide candidate coordinates and timing. Then enable **Best-effort OCR**. Test an empty view again. Stop or background to release the camera. Verify the text manually. The detector targets Chinese frontal plates. Indian plates and rear views remain unverified. Never use the OCR score as evidence of identity.
+
+### Frame contract and checks
+
+* CameraX preview fits within the display. Both use cases share a target rotation. Analysis uses the entire supplied crop rectangle with clockwise image metadata, plane strides and limited-range BT.601 conversion. For 640×480 at 90°, fit the upright 480×640 image to 312×416, pad 52 black pixels on each side, then apply NanoDet RGB normalization. The previous 416-square sample kept 56.3% of the frame area.
+* Half-pixel bilinear sampling uses eight fractional bits. Clipping removes padded regions. Invert the actual horizontal and vertical resize factors separately before suppression. All on-screen xyxy values are upright analysis pixels relative to the crop origin, independent of preview scaling. The displayed peak on misses includes vehicle channels even when a different class wins.
+* Read the original rotated source for plate inference and OCR. Try the strongest vehicle first. If the tight detector misses and exactly one eligible vehicle is present, run at most one additional SSD pass on the upright frame. Require score above 0.50, full containment in the selected vehicle and no overlap with another retained vehicle. OCR still requires at least 32×8 original pixels. The extra pass can increase latency. No association across frames.
+* Run `python edge/tools/full_frame_reference.py` from the repository root with NumPy and ONNX Runtime 1.22.0. The generated off-centre case gives 0.1058 on the old crop and 0.5234 on the full frame, xyxy [94.66,26.83,382.01,266.14], and a tight plate score of 0.6681. A different case scores 0.1243 on the tight plate input and 0.6752 with wider context. A third stays below the vehicle threshold at 0.3280. These are selected synthetic checks. They do not establish accuracy on the handset, a sustained frame rate or successful end-to-end OCR.
+* The original 48-scene diagnostic below describes square inputs and the v0.4 comparison. The 416-square reference fixtures remain regression tests with explicit crop bounds.
+
 ## Optional English OCR • v0.4
 
 1. Install the debug update over v0.3 on the authorized phone. Use airplane mode, select **Best-effort OCR** and tap **Test models + OCR**. Vehicle and plate options enable automatically. No camera access or file selection is needed.
