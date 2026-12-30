@@ -4,6 +4,7 @@ import android.Manifest.permission.CAMERA
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Bundle
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -26,10 +27,13 @@ class CameraActivity : ComponentActivity() {
     private lateinit var viewfinder: PreviewView
     private lateinit var status: TextView
     private lateinit var action: Button
+    private lateinit var selfTest: Button
+    private lateinit var diagnostic: CheckBox
+    private var activeProbe: CameraProbe? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
-    private var generation = 0
+    @Volatile private var generation = 0
     private var running = false
     private val permission = registerForActivityResult(RequestPermission()) {
         if (it) startCamera() else stopCamera("Camera denied. Allow camera access in Settings to retry.")
@@ -52,18 +56,62 @@ class CameraActivity : ComponentActivity() {
                 }
             }
         }
+        diagnostic = CheckBox(this).apply {
+            text = "Test ONNX on camera brightness (no vehicle detection)"
+        }
+        selfTest = Button(this).apply {
+            text = "Run offline ONNX self-test"
+            setOnClickListener { checkRuntime(live = false) }
+        }
         setContentView(LinearLayout(this).apply {
             fitsSystemWindows = true
             orientation = LinearLayout.VERTICAL
             addView(status)
             addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(diagnostic)
+            addView(selfTest)
             addView(action)
         })
     }
 
-    private fun startCamera() {
+    private fun checkRuntime(live: Boolean) {
         val session = ++generation
+        val test = CameraProbe { assets.open(VehiclePipeline.ASSET) }
+        activeProbe = test
+        action.isEnabled = false
+        diagnostic.isEnabled = false
+        selfTest.isEnabled = false
+        status.text = "Checking synthetic black and white frames locally…"
+        worker.execute {
+            val passed = try {
+                test.start()
+                true
+            } catch (_: Exception) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+            runOnUiThread {
+                if (session != generation) return@runOnUiThread
+                when {
+                    !passed -> stopCamera("ONNX self-test failed. Camera preview is available without the diagnostic.")
+                    live -> bindCamera(session, test)
+                    else -> stopCamera("ONNX self-test passed • 2 synthetic frames • Camera off")
+                }
+            }
+        }
+    }
+
+    private fun startCamera() {
+        if (diagnostic.isChecked) checkRuntime(live = true)
+        else bindCamera(++generation, null)
+    }
+
+    private fun bindCamera(session: Int, test: CameraProbe?) {
         running = true
+        action.isEnabled = true
+        diagnostic.isEnabled = false
+        selfTest.isEnabled = false
         action.text = "Stop camera"
         status.text = "Opening rear camera…"
         val future = ProcessCameraProvider.getInstance(this)
@@ -92,13 +140,14 @@ class CameraActivity : ComponentActivity() {
                     if (time >= nextUpdate) {
                         nextUpdate = time + 500_000_000L
                         val info = "Local • ${frame.width}×${frame.height} • ${frame.imageInfo.rotationDegrees}° • $count frames • Y $luma"
-                        status.post { if (session == generation) status.text = info }
+                        val display = if (test == null) info else "$info\n${test.sample(frame)}"
+                        status.post { if (session == generation) status.text = display }
                     }
                 }
                 frames.setAnalyzer(worker) { frame ->
                     try {
-                        probe.process(frame)
-                    } catch (_: RuntimeException) {
+                        if (session == generation) probe.process(frame)
+                    } catch (_: Exception) {
                         status.post {
                             if (session == generation) stopCamera("Frame analysis failed. Retry.")
                         }
@@ -120,6 +169,12 @@ class CameraActivity : ComponentActivity() {
         analysis = null
         provider?.unbindAll()
         provider = null
+        // Serialize native session teardown behind any frame still being analyzed.
+        activeProbe?.let { test -> worker.execute { test.close() } }
+        activeProbe = null
+        selfTest.isEnabled = true
+        diagnostic.isEnabled = true
+        action.isEnabled = true
         status.text = message
         action.text = "Start camera"
     }
