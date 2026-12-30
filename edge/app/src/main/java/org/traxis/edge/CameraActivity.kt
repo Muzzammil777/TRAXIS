@@ -42,6 +42,7 @@ class CameraActivity : ComponentActivity() {
         }
     }
     private lateinit var diagnostic: CheckBox
+    private lateinit var ocr: CheckBox
     private lateinit var plates: CheckBox
     private lateinit var vehicles: CheckBox
     private var detector: NanoDet? = null
@@ -83,10 +84,17 @@ class CameraActivity : ComponentActivity() {
             }
         }
         plates = CheckBox(this).apply {
-            text = "Find plate on top vehicle (experimental, no OCR)"
+            text = "Find plate • Intel frontal Chinese plate model"
             setOnCheckedChangeListener { _, checked ->
-                if (checked) vehicles.isChecked = true
+                if (checked) vehicles.isChecked = true else ocr.isChecked = false
                 if (vehicles.isChecked) selfTest.text = if (checked) "Test vehicle + plate" else "Test NanoDet offline"
+            }
+        }
+        ocr = CheckBox(this).apply {
+            text = "Best-effort OCR • Indian accuracy unverified"
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) plates.isChecked = true
+                if (plates.isChecked) selfTest.text = if (checked) "Test models + OCR" else "Test vehicle + plate"
             }
         }
         diagnostic.setOnCheckedChangeListener { _, checked -> if (checked) vehicles.isChecked = false }
@@ -120,6 +128,7 @@ class CameraActivity : ComponentActivity() {
             addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(vehicles)
             addView(plates)
+            addView(ocr)
             addView(diagnostic)
             addView(LinearLayout(this@CameraActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -134,6 +143,7 @@ class CameraActivity : ComponentActivity() {
         val contract = approval ?: return
         val session = ++generation
         action.isEnabled = false
+        ocr.isEnabled = false
         plates.isEnabled = false
         vehicles.isEnabled = false
         diagnostic.isEnabled = false
@@ -158,6 +168,7 @@ class CameraActivity : ComponentActivity() {
         val test = CameraProbe { assets.open(VehiclePipeline.ASSET) }
         activeProbe = test
         action.isEnabled = false
+        ocr.isEnabled = false
         plates.isEnabled = false
         vehicles.isEnabled = false
         diagnostic.isEnabled = false
@@ -193,22 +204,25 @@ class CameraActivity : ComponentActivity() {
     private fun startDetector(live: Boolean) {
         val session = ++generation
         val plate = if (plates.isChecked) PlateDetector { assets.open("plate-0106.bin") } else null
-        val model = NanoDet(plate) { assets.open("nanodet.bin") }
+        val reader = if (ocr.isChecked) EnglishOcr { assets.open("crnn-en.bin") } else null
+        val model = NanoDet(plate, reader) { assets.open("nanodet.bin") }
         detector = model
         running = true
         action.text = if (live) "Stop camera" else "Cancel test"
+        ocr.isEnabled = false
         plates.isEnabled = false
         vehicles.isEnabled = false
         diagnostic.isEnabled = false
         selfTest.isEnabled = false
         verifyFile.isEnabled = false
-        status.text = "Checking local NanoDet model…"
+        status.text = "Checking selected offline models…"
         worker.execute {
             var result = ""
             val ready = try {
                 model.start()
                 if (!live) result = if (plate == null) model.checkFixture(assets.open("vehicle-y.bin"))
                     else model.checkPlateFixture(assets.open("front-yuv.bin"))
+                if (!live && reader != null) result += "\n" + reader.checkFixture(assets.open("test42-gray.bin"))
                 true
             } catch (_: Exception) {
                 false
@@ -230,6 +244,7 @@ class CameraActivity : ComponentActivity() {
     private fun bindCamera(session: Int, test: CameraProbe?, model: NanoDet? = null) {
         running = true
         action.isEnabled = true
+        ocr.isEnabled = false
         plates.isEnabled = false
         vehicles.isEnabled = false
         diagnostic.isEnabled = false
@@ -300,6 +315,7 @@ class CameraActivity : ComponentActivity() {
         verifyFile.isEnabled = approval != null
         detector?.let { model -> worker.execute { model.close() } }
         detector = null
+        ocr.isEnabled = true
         plates.isEnabled = true
         vehicles.isEnabled = true
         diagnostic.isEnabled = true

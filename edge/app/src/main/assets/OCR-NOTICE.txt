@@ -1,0 +1,6 @@
+OpenCV Zoo • English CRNN • text_recognition_CRNN_EN_2022oct_int8.onnx
+Unmodified as crnn-en.bin. Apache 2.0, see OCR-LICENSE.txt.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/text_recognition_crnn
+OpenCV contributors. English CRNN VGG BiLSTM CTC. Training reference
+https://github.com/zihaomu/deep-text-recognition-benchmark
+TRAXIS uses the English 36-symbol alphabet and its own Kotlin crop and CTC decoder.

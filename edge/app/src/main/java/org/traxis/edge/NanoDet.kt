@@ -11,7 +11,8 @@ import kotlin.math.exp
 import org.traxis.edge.VehicleDecoder.Box
 
 /** OpenCV Zoo November 2022 export. One session per opt-in camera run, analyzer thread only. */
-internal class NanoDet(private val plates: PlateDetector? = null, private val source: () -> InputStream) : Closeable {
+internal class NanoDet(private val plates: PlateDetector? = null, private val ocr: EnglishOcr? = null, private val source: () -> InputStream) : Closeable {
+    private var reading: EnglishOcr.Read? = null
     var lastPlate: Box? = null
         private set
     private var active: OrtSession? = null
@@ -47,7 +48,9 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val so
                     LocalGraph.Port(name, 1, n*n, channels).checkPort(mapOf(name to outputs.getValue(name)))
                 }
             }
+            require(ocr == null || plates != null)
             plates?.start()
+            ocr?.start()
             active = session
         } finally {
             if (active == null) session.close()
@@ -114,10 +117,16 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val so
                     "${it.left.toInt()},${it.top.toInt()},${it.right.toInt()},${it.bottom.toInt()}"
             } ?: "\nNo plate candidate • top vehicle only"
         }
-        return "NanoDet • centre 416×416 • $ms ms • ${boxes.size} vehicles\n$best$detail"
+        val text = when {
+            ocr == null || lastPlate == null -> ""
+            else -> reading?.let { "\nBest-effort OCR • ${it.text} • score ${(it.score*100).toInt()}%" }
+                ?: "\nOCR skipped or blank • need 32×8 px or larger"
+        }
+        return "NanoDet • centre 416×416 • $ms ms • ${boxes.size} vehicles\n$best$detail$text"
     }
 
     fun analyze(y: Plane, u: Plane, v: Plane, left: Int, top: Int, w: Int, h: Int, rotation: Int): List<Box> {
+        reading = null
         lastPlate = null
         require(w >= 416 && h >= 416)
         val data = rgb.pack(y, u, v, left + (w-416)/2, top + (h-416)/2, 416, 416, rotation)
@@ -172,10 +181,13 @@ internal class NanoDet(private val plates: PlateDetector? = null, private val so
             if (kept.size == 100) break
         }
         if (kept.isNotEmpty()) lastPlate = plates?.detect(kept.first(), data, mean, std)
+        reading = lastPlate?.let { ocr?.read(it, data, mean, std) }
         return kept
     }
 
     override fun close() {
+        reading = null
+        ocr?.close()
         plates?.close()
         active?.close()
         active = null

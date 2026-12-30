@@ -66,6 +66,9 @@ def vehicle(im):
         / np.array([57.375, 57.12, 58.395], "f")
     ).transpose(2, 0, 1)[None]
     r = nano.run(None, {"input.1": t})
+    # Match the app's highest scoring vehicle before suppression.
+    for scores in r[:3]:
+        scores[~np.isin(scores.argmax(axis=2), [2, 3, 5, 7])] = 0
     k = np.argmax([v.max() for v in r[:3]])
     st = 8 << k
     p = r[k][0]
@@ -101,28 +104,29 @@ def plates(a):
     return p[i], np.r_[center - sz, center + sz]
 
 
-ids = ((np.arange(416) - 208) * 1.65 + 208).astype(int).clip(0, 415)
-raw = scene(0.3, 80)[:, ids[:, None], ids]
-fixture = Path("edge/app/src/main/assets/front-yuv.bin")
-payload = raw[0].tobytes() + raw[1:, ::2, ::2].tobytes()
-if not fixture.exists():
-    fixture.write_bytes(gzip.compress(payload, mtime=0))
-assert gzip.decompress(fixture.read_bytes()) == payload
-im = rgb(raw)
-c, p, box = vehicle(im)
-a = crop(im, box)
-z, b = plates(a)
-lo = np.floor(box[:2])
-scale = np.ceil(box[2:]) - lo
-print(c, p, box, z, b, np.tile(lo, 2) + np.tile(scale, 2) * b)
-assert c == 7 and abs(p - 0.463902) < 0.0001 and abs(z - 0.736070) < 0.0001
-if len(sys.argv) > 1:
-    import openvino as ov
+if __name__ == "__main__":
+    ids = ((np.arange(416) - 208) * 1.65 + 208).astype(int).clip(0, 415)
+    raw = scene(0.3, 80)[:, ids[:, None], ids]
+    fixture = Path("edge/app/src/main/assets/front-yuv.bin")
+    payload = raw[0].tobytes() + raw[1:, ::2, ::2].tobytes()
+    if not fixture.exists():
+        fixture.write_bytes(gzip.compress(payload, mtime=0))
+    assert gzip.decompress(fixture.read_bytes()) == payload
+    im = rgb(raw)
+    c, p, box = vehicle(im)
+    a = crop(im, box)
+    z, b = plates(a)
+    lo = np.floor(box[:2])
+    scale = np.ceil(box[2:]) - lo
+    print(c, p, box, z, b, np.tile(lo, 2) + np.tile(scale, 2) * b)
+    assert c == 7 and abs(p - 0.463902) < 0.0001 and abs(z - 0.736070) < 0.0001
+    if len(sys.argv) > 1:
+        import openvino as ov
 
-    model = ov.Core().compile_model(
-        sys.argv[1], "CPU", {"INFERENCE_PRECISION_HINT": "f32"}
-    )
-    rows = model([a])[0].reshape(-1, 7)
-    top = next(r for r in rows if r[1] == 2)
-    print(top)
-    np.testing.assert_allclose(top[2:], np.r_[z, b], atol=1e-4)
+        model = ov.Core().compile_model(
+            sys.argv[1], "CPU", {"INFERENCE_PRECISION_HINT": "f32"}
+        )
+        rows = model([a])[0].reshape(-1, 7)
+        top = next(r for r in rows if r[1] == 2)
+        print(top)
+        np.testing.assert_allclose(top[2:], np.r_[z, b], atol=1e-4)
