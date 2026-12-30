@@ -1,6 +1,24 @@
 # TRAXIS Edge for Android
 
-Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording, embedded credentials, installed weights or plate recognition. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. The delivery library is disconnected from the launcher until enrollment, retention and storage alerts are ready.
+Independent foreground camera probe. The laptop worker remains the fallback. No network permission, recording, embedded credentials or plate recognition. OfflineQueue is a standalone single-consumer spool for **already encrypted** envelopes. It rejects overflow, preserves FIFO order on restart and removes a record only on acknowledgement. The delivery library is disconnected from the launcher until enrollment, retention and storage alerts are ready.
+
+## Trained offline vehicle test • v0.2
+
+1. Install the debug update on the authorized test phone and use airplane mode. Select **Detect vehicles locally**. Tap **Test NanoDet offline**. This runs trained weights against a generated silhouette without opening the camera. Expect **NanoDet passed**, truck around 0.499 and elapsed time in ms. This checks reproducibility only. The silhouette is ambiguous and the label is a model prediction.
+2. With that option selected, tap **Start camera** and allow camera access for an authorized target. Centre a vehicle in the image. At most twice per second the app displays count, highest scoring class, score, and left/top/right/bottom in pixels of the upright centre 416×416 analysis crop. Objects outside this square are ignored. The preview may crop differently. There is no overlay. A frame smaller than 416 in either dimension cannot run this mode.
+3. Try an empty scene, stop and restart, rotate and background the app. Confirm camera release. Check sustained latency, heating, battery and missed detections for 30 minutes before field use. The displayed elapsed time includes packing, inference and decoding, excludes model load and preview rendering, and is independent of the brightness diagnostic.
+4. Deselect detection to restore the original self-test. No model file needs to be picked for NanoDet. No plates, OCR, identities, tracking, uploads or saved images in this mode.
+
+### Pinned trained asset and reference
+
+[OpenCV Zoo NanoDet](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet) explicitly licenses **all files in the directory** under Apache 2.0. See the included NanoDet-LICENSE.txt and NanoDet-NOTICE.txt. The README identifies NanoDet-m-plus-1.5x_416 and links RangiLyu/nanodet. Use the actual November 2022 graph contract below, since upstream variants differ. The original training checkpoint was not independently reproduced.
+
+The LFS pointer for object_detection_nanodet_2022nov.onnx pins 3,800,954 bytes and SHA-256 4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186. LFS retrieval was unavailable here. The [GitHub copy](https://github.com/brycedrennan/eulerian-magnification/blob/25a3ee19d095d7ab1654583130f059825cc0d293/eulerian_magnification/models/object_detection_nanodet_2022nov.onnx) matched both before parsing. The APK includes the unchanged bytes as nanodet.bin and checks both before ORT session creation.
+
+* PyTorch export, ONNX opset 11, CPU ORT 1.22.0. One required float input input.1 [1,3,416,416]. The graph also lists default initializers as overridable inputs, which can limit optimization. No overrides supplied.
+* Limited-range BT.601 YUV to upright RGB. Use an exact centre crop instead of the Zoo demo's resized letterbox. Apply its RGB pixel means [103.53,116.28,123.675] and divisors [57.375,57.12,58.395].
+* Named float outputs [1,N,80] scores and [1,N,32] distances respectively are 792/795, 814/817, 836/839 for strides 8/16/32 and N 2704/676/169. Use top COCO class, keep car/motorcycle/bus/truck above 0.35, softmax expectation over eight bins per side times stride, anchor offset (stride−1)/2. Clip to the crop, apply class-agnostic IoU suppression at 0.60 among vehicles and cap at 100. No top-1000 prefilter.
+* Run python tools/nanodet_reference.py from edge with NumPy and onnxruntime 1.22.0. The generated grayscale Y plane with neutral chroma is stored gzip-compressed as vehicle-y.bin. CPU peak at stride 16, anchor 351 gives class 7, score 0.4992333 and xyxy [151.493,182.977,264.772,237.343]. NanoDetTest compares the actual Kotlin path with these values, including a synthetic 640×480 crop rotated 90°. Host CPU results do not measure phone performance or real-world accuracy.
 
 ## Try the offline diagnostic
 
@@ -41,7 +59,7 @@ Source baseline 85d425b. No production requests were made.
 * laptop/process_clip.py and camera_worker.py use data/models/yolo11n.pt with Ultralytics 8.3.228, COCO 2/3/5/7, confidence 0.10, class-agnostic NMS, ROI offsets restored before ByteTrack and bottom-centre crossing checks. Verify exported ONNX layout, channel order, scale, padding, inverse coordinates and whether NMS is in the graph. Match tracker resets and the 3000 ms passage gap.
 * fast-alpr 0.4.0 DefaultDetector constructor selects yolo-v9-t-384-license-plate-end2end with threshold 0.4 (the docstring disagrees). Use a vehicle crop, highest-confidence eligible plate, reject overlap with other vehicles and clip coordinates to the image. DefaultOCR uses cct-xs-v2-global-model with its matching config. Verify BGR conversion to configured grayscale/RGB, resize, alphabet, padding and per-character decoding. Pin the actual laptop versions of open-image-models and fast-plate-ocr, which have only lower bounds in the wheel.
 * laptop/plate_read.py strips spaces and hyphens, requires ASCII alphanumerics, excludes separators and trailing padding from confidence and checks length >=4, mean >=0.80, minimum >=0.5 and height >=12 pixels. Conflicting confident reads, including the sharpened veto pass, prevent readable status. Preserve original pixels/text and uncertain or unreadable review states.
-* Inspected wheel metadata lists AGPL-3.0 for ultralytics and MIT for fast-alpr. Neither establishes permission to redistribute all weights. No trained model weights are tracked. Verify licenses, provenance, hashes, output signatures and reference predictions separately for every export and OCR config before bundling. Compare on synthetic or owner-authorized fixtures only. Keep detection, tracking, OCR and evidence selection on the phone.
+* Inspected wheel metadata lists AGPL-3.0 for ultralytics and MIT for fast-alpr. Neither establishes permission to redistribute all weights. No laptop weights are bundled. Verify licenses, provenance, hashes, output signatures and reference predictions separately for every export and OCR config before bundling. Compare on synthetic or owner-authorized fixtures only. Keep detection, tracking, OCR and evidence selection on the phone.
 
 ## Test boundaries
 
@@ -92,7 +110,7 @@ EdgeDeliveryTest uses an ephemeral loopback HTTPS certificate and a JVM AES key.
 
 ## Model inventory and next phone check
 
-The package versions below come from laptop/requirements.txt and the pinned Python wheels. The laptop installation, weights, OCR alphabet file and their redistribution rights have not been independently verified. No weights were downloaded for this checkpoint.
+The package versions below come from laptop/requirements.txt and the pinned Python wheels. The laptop installation, weights, OCR alphabet file and their redistribution rights have not been independently verified. The independent NanoDet checkpoint above uses a separate model.
 
 | Stage | Reference | Boundary to verify before enabling |
 | --- | --- | --- |
@@ -111,7 +129,7 @@ VehicleDecoder is a Kotlin implementation for one candidate export contract. Cal
 
 ## Provisioning and acceptance gates
 
-The bundled asset is a 617-byte ONNX diagnostic generated by `tools/generate_probe.py` with Python ONNX 1.18.0. It has no learned parameters. It averages the 32×32 RGB tensor, inserts that scalar into a fixed synthetic score slot, and reshapes the result to [1,84,1]. This exercises the raw decoder without detecting anything. Regenerate from the edge directory with `python tools/generate_probe.py` and compare the printed SHA-256 with VehiclePipeline.SHA. The loader checks the digest, tensor names, dimensions and types. A replacement asset alone cannot enable inference with a different model.
+The brightness asset is a 617-byte ONNX diagnostic generated by `tools/generate_probe.py` with Python ONNX 1.18.0. It has no learned parameters. It averages the 32×32 RGB tensor, inserts that scalar into a fixed synthetic score slot, and reshapes the result to [1,84,1]. This exercises the raw decoder without detecting anything. Regenerate from the edge directory with `python tools/generate_probe.py` and compare the printed SHA-256 with VehiclePipeline.SHA. The loader checks the digest, tensor names, dimensions and types. A replacement asset alone cannot enable inference with a different model.
 
 For a real detector, first establish rights to the export and its distribution, record the provenance, exact hash, input and output signatures and reference preprocessing. Use the review process below for an offline compatibility check. Keep the camera diagnostic independent. Never accept the expected digest from a document provider, intent extras or a server. Before exposing vehicle results, compare archived synthetic inputs against the laptop reference through the complete resize, padding, box remapping and class selection path. Check per-frame latency and heat on the target device. The centre patch used here is inappropriate for full-frame detection. All tracking, ALPR and evidence delivery integrations remain disabled in the launcher.
 

@@ -42,6 +42,8 @@ class CameraActivity : ComponentActivity() {
         }
     }
     private lateinit var diagnostic: CheckBox
+    private lateinit var vehicles: CheckBox
+    private var detector: NanoDet? = null
     private var activeProbe: CameraProbe? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
@@ -72,9 +74,17 @@ class CameraActivity : ComponentActivity() {
         diagnostic = CheckBox(this).apply {
             text = "Test ONNX on camera brightness (no vehicle detection)"
         }
+        vehicles = CheckBox(this).apply {
+            text = "Detect vehicles locally • NanoDet • centre 416×416"
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) diagnostic.isChecked = false
+                selfTest.text = if (checked) "Test NanoDet offline" else "Run offline ONNX self-test"
+            }
+        }
+        diagnostic.setOnCheckedChangeListener { _, checked -> if (checked) vehicles.isChecked = false }
         selfTest = Button(this).apply {
             text = "Run offline ONNX self-test"
-            setOnClickListener { checkRuntime(live = false) }
+            setOnClickListener { if (vehicles.isChecked) startDetector(false) else checkRuntime(live = false) }
         }
         verifyFile = Button(this).apply {
             text = when (approval?.name) {
@@ -100,6 +110,7 @@ class CameraActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             addView(status)
             addView(viewfinder, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(vehicles)
             addView(diagnostic)
             addView(LinearLayout(this@CameraActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -114,6 +125,7 @@ class CameraActivity : ComponentActivity() {
         val contract = approval ?: return
         val session = ++generation
         action.isEnabled = false
+        vehicles.isEnabled = false
         diagnostic.isEnabled = false
         selfTest.isEnabled = false
         verifyFile.isEnabled = false
@@ -136,6 +148,7 @@ class CameraActivity : ComponentActivity() {
         val test = CameraProbe { assets.open(VehiclePipeline.ASSET) }
         activeProbe = test
         action.isEnabled = false
+        vehicles.isEnabled = false
         diagnostic.isEnabled = false
         selfTest.isEnabled = false
         verifyFile.isEnabled = false
@@ -161,13 +174,49 @@ class CameraActivity : ComponentActivity() {
     }
 
     private fun startCamera() {
-        if (diagnostic.isChecked) checkRuntime(live = true)
+        if (vehicles.isChecked) startDetector(true)
+        else if (diagnostic.isChecked) checkRuntime(live = true)
         else bindCamera(++generation, null)
     }
 
-    private fun bindCamera(session: Int, test: CameraProbe?) {
+    private fun startDetector(live: Boolean) {
+        val session = ++generation
+        val model = NanoDet { assets.open("nanodet.bin") }
+        detector = model
+        running = true
+        action.text = if (live) "Stop camera" else "Cancel test"
+        vehicles.isEnabled = false
+        diagnostic.isEnabled = false
+        selfTest.isEnabled = false
+        verifyFile.isEnabled = false
+        status.text = "Checking local NanoDet model…"
+        worker.execute {
+            var result = ""
+            val ready = try {
+                model.start()
+                if (!live) result = model.checkFixture(assets.open("vehicle-y.bin"))
+                true
+            } catch (_: Exception) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+            runOnUiThread {
+                if (session == generation) {
+                    when {
+                        !ready -> stopCamera("NanoDet check failed • Preview available separately")
+                        live -> bindCamera(session, null, model)
+                        else -> stopCamera(result)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun bindCamera(session: Int, test: CameraProbe?, model: NanoDet? = null) {
         running = true
         action.isEnabled = true
+        vehicles.isEnabled = false
         diagnostic.isEnabled = false
         selfTest.isEnabled = false
         verifyFile.isEnabled = false
@@ -199,7 +248,8 @@ class CameraActivity : ComponentActivity() {
                     if (time >= nextUpdate) {
                         nextUpdate = time + 500_000_000L
                         val info = "Local • ${frame.width}×${frame.height} • ${frame.imageInfo.rotationDegrees}° • $count frames • Y $luma"
-                        val display = if (test == null) info else "$info\n${test.sample(frame)}"
+                        val result = model?.sample(frame) ?: test?.sample(frame)
+                        val display = if (result == null) info else "$info\n$result"
                         status.post { if (session == generation) status.text = display }
                     }
                 }
@@ -233,6 +283,9 @@ class CameraActivity : ComponentActivity() {
         activeProbe = null
         selfTest.isEnabled = true
         verifyFile.isEnabled = approval != null
+        detector?.let { model -> worker.execute { model.close() } }
+        detector = null
+        vehicles.isEnabled = true
         diagnostic.isEnabled = true
         action.isEnabled = true
         status.text = message

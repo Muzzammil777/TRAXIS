@@ -4,13 +4,13 @@ package org.traxis.edge
 internal object VehicleDecoder {
     data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float,
                    val category: Int, val confidence: Float) {
-        fun overlaps(other: Box): Boolean {
+        fun overlaps(other: Box, threshold: Float = .70f): Boolean {
             val w = minOf(right, other.right) - maxOf(left, other.left)
             val h = minOf(bottom, other.bottom) - maxOf(top, other.top)
             if (w <= 0 || h <= 0) return false
             val union = (right - left) * (bottom - top) +
                 (other.right - other.left) * (other.bottom - other.top) - w * h
-            return w * h > .70f * union
+            return w * h > threshold * union
         }
     }
 

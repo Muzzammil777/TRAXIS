@@ -1,0 +1,6 @@
+TRAXIS Edge includes unmodified object_detection_nanodet_2022nov.onnx as nanodet.bin.
+OpenCV Zoo, contributor Sri Siddarth Chakaravarthy, Google Summer of Code 2022.
+NanoDet by RangiLyu and contributors, https://github.com/RangiLyu/nanodet
+Source and model license statement (all files in this directory):
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet
+Apache License 2.0, see NanoDet-LICENSE.txt. Kotlin integration and vehicle filtering by TRAXIS.
